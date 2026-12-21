@@ -45,6 +45,12 @@
 - [x] Pass all 17 Playwright scenarios. Verify that all 426 unused two-letter combinations fall back when supplied as a location and return 404 as explicit paths. Check that the read-only method restriction runs before redirects and proxying.
 - [ ] Verify public DNS, Cloudflare IP Geolocation, cache behaviour and real visitor routing after launch approval. Only local requests with simulated country headers have been tested. The optional full Lighthouse suite and release image scans were not repeated for this change.
 
+## Footer credit on 22/12/2026
+
+- [x] Link Camilo Oviedo's name to his website, keep About in the project menu and acknowledge AI assistance in the footer, About page and README.
+- [x] Check both links on all 54 exported pages. Test clicks on /au, /co and /global/about/ with the external request intercepted locally. Review the footer at 320, 390 and 1440 px in both themes.
+- [x] Pass formatting, lint, type checks, both dependency audits, 48 backend tests, nine frontend unit tests, 17 browser scenarios, the release build, PostgreSQL schema comparison and local smoke checks. The optional Lighthouse suite was not repeated.
+
 ## Before public launch
 
 - [ ] Confirm each publisher’s automation, reuse and retention permissions

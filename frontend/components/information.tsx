@@ -64,9 +64,9 @@ export function Information({
             of charge, without an account.
           </p>
           <p>
-            Built in Melbourne by Camilo Oviedo. We are independent of
-            government agencies and the organisations listed here. Providers do
-            not pay for placement.
+            Built in Melbourne by Camilo Oviedo with the help of AI. We are
+            independent of government agencies and the organisations listed
+            here. Providers do not pay for placement.
           </p>
           <Link href="/methodology/">How we check services</Link>
         </>

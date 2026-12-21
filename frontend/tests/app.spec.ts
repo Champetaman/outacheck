@@ -383,6 +383,15 @@ test("footer links explain coverage and lead back to in-app evidence", async ({
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto("/au");
   const footer = page.getByRole("navigation", { name: "Footer" });
+  const credit = page.locator("footer .credit");
+  await expect(
+    credit.getByRole("link", { name: "Camilo Oviedo" }),
+  ).toHaveAttribute("href", "https://www.camilooviedo.com/");
+  await expect(credit).toContainText("Camilo Oviedo with the help of AI.");
+  await expect(footer.getByRole("link", { name: "About" })).toHaveAttribute(
+    "href",
+    "/au/about/",
+  );
   await footer.getByRole("link", { name: "Australian feeds" }).click();
   await expect(page).toHaveURL(/methodology\/#australia$/);
   await expect(page.locator("#australia")).toBeInViewport();

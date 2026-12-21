@@ -114,4 +114,4 @@ A one-off validation through the worker, PostgreSQL and API covered 24 official 
 - [Deployment, backups and release gates](DEPLOYMENT.md)
 - [Implementation status](TASKS.md)
 
-Built in Melbourne by Camilo Oviedo.
+Built in Melbourne by [Camilo Oviedo](https://www.camilooviedo.com/) with the help of AI.

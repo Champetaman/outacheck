@@ -221,8 +221,11 @@ function Footer({ path }: { path: string }) {
           ))}
         </nav>
         <p className="credit">
-          Built in Melbourne by <Link href="/about/">Camilo Oviedo</Link>. Your
-          searches stay on this device. We use{" "}
+          Built in Melbourne by{" "}
+          <a rel="noreferrer" href="https://www.camilooviedo.com/">
+            Camilo Oviedo
+          </a>{" "}
+          with the help of AI. Your searches stay on this device. We use{" "}
           <Link href="/privacy/">no cookies</Link>.
           {github && (
             <>
