@@ -1,0 +1,244 @@
+import { Link } from "./shell";
+import { catalog } from "@/lib/data";
+import { pages, type Market, type Section } from "@/lib/routes";
+
+function Sources({ market }: { market: "australia" | "global" }) {
+  const feeds = catalog
+    .filter((s) => s.market === market)
+    .sort((a, b) => a.name.localeCompare(b.name, "en-AU"));
+  return (
+    <section aria-labelledby={market}>
+      <h2 id={market}>
+        {market === "australia" ? "Australian" : "Global"} feeds{" "}
+        <span>({feeds.length})</span>
+      </h2>
+      <ul className="sources">
+        {feeds.map((s) => (
+          <li key={s.slug} id={s.slug}>
+            <div>
+              <Link href={"/services/" + s.slug + "/"}>{s.name}</Link>
+              <span>{s.scope}</span>
+            </div>
+            <div>
+              <span>Expires after {s.freshness / 60} min</span>
+              <a
+                rel="noreferrer"
+                href={"https://" + s.host + "/api/v2/summary.json"}
+                aria-label={s.name + " summary JSON"}
+              >
+                Summary
+              </a>
+              {" · "}
+              <a
+                rel="noreferrer"
+                href={"https://" + s.host + "/api/v2/incidents.json"}
+                aria-label={s.name + " incident history JSON"}
+              >
+                History
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function Information({
+  section,
+  market,
+}: {
+  section: Section;
+  market: Market;
+}) {
+  const australian = market === "au";
+  return (
+    <article className="prose">
+      <Link href="/">Overview</Link>
+      <h1>{pages[section]}</h1>
+      {section === "about" && (
+        <>
+          <p>
+            outacheck helps people check what is working during a disruption and
+            see what providers have reported over time. Anyone can use it free
+            of charge, without an account.
+          </p>
+          <p>
+            Built in Melbourne by Camilo Oviedo. We are independent of
+            government agencies and the organisations listed here. Providers do
+            not pay for placement.
+          </p>
+          <Link href="/methodology/">How we check services</Link>
+        </>
+      )}
+      {section === "methodology" && (
+        <>
+          <p>
+            We use official provider feeds that report the current state of a
+            service. You can check each service here, including the evidence
+            behind its status.
+          </p>
+          <nav className="source-index" aria-label="Source guide">
+            {australian && <a href="#australia">Australian feeds</a>}
+            <a href="#global">Global feeds</a>
+            {australian && <a href="#locations">Map and postcodes</a>}
+          </nav>
+          <h2 id="labels">What the labels mean</h2>
+          <p>
+            We check a provider’s public component reports. Operational means
+            every listed component is explicitly operational, the provider
+            indicator is clear and there are no open incidents. A service outage
+            includes partial or major outages. Degraded performance means a
+            component is impaired. Scheduled maintenance covers work in
+            progress. Future work appears separately.
+          </p>
+          <p>
+            Unknown means we lack current, consistent evidence. A failed request
+            cannot extend a check. Expired reports revert to Unknown. A check
+            confirms what a provider reported, not the experience at an address.
+            Times use{" "}
+            {australian
+              ? "your selected Australian time zone"
+              : "your device’s time zone"}
+            .
+          </p>
+          <h2 id="freshness">When we check</h2>
+          <p>
+            Your browser checks for updates every minute. When enabled, our
+            checks normally run every three minutes for banking and payments and
+            every five minutes for other services. Reports expire after ten or
+            fifteen minutes respectively. The time a provider last changed a
+            report can be earlier than our last check.
+          </p>
+          <h2 id="coverage">What we cover</h2>
+          <p>
+            {australian ? (
+              <>
+                The national overview counts Australian feeds. One organisation
+                can publish separate reports for different products. For
+                example, Optus SMS Suite covers business messaging. It cannot
+                tell you whether your mobile has reception. Global reports can
+                include disruptions overseas. Selecting a state or territory
+                hides them.
+              </>
+            ) : (
+              <>
+                The global overview counts worldwide provider reports. An
+                incident can affect only part of a service. We have no
+                country-specific feeds for this view.
+              </>
+            )}
+          </p>
+          <p>
+            We exclude services that only offer a manual lookup or a register of
+            past outages. Your searches stay in your browser.
+          </p>
+          <h2>Comparing incident history</h2>
+          <p>
+            History includes resolved reports that started within 366 days. Each
+            source offers a rolling sample of up to 50 recent incidents. The
+            display is limited to 250 records per provider. Publishers set their
+            own thresholds and can include advisories. We exclude planned
+            maintenance and reports with a resolution before the start time from
+            incident counts.
+          </p>
+          <p>
+            We count reports by start time. A trend shows six equal intervals,
+            oldest first. We combine overlapping confirmed outage intervals for
+            recorded downtime and average their individual durations for
+            restoration time. Current feeds lack explicit outage intervals. The
+            duration of an incident ticket cannot establish downtime. We do not
+            calculate uptime or rank providers.
+          </p>
+          {australian && (
+            <>
+              <h2 id="locations">Map and postcodes</h2>
+              <p>
+                The map counts open incident titles from Australian feeds that
+                mention a state or territory abbreviation. Some service issues
+                have no location. Suburb and postcode search selects the
+                corresponding region. The map cannot confirm street-level
+                impact.
+              </p>
+              <p>
+                Locality index adapted from{" "}
+                <a href="https://download.geonames.org/export/zip/">GeoNames</a>
+                , 19/12/2026, under{" "}
+                <a href="https://creativecommons.org/licenses/by/4.0/">
+                  CC BY 4.0
+                </a>
+                . Coordinates removed. State boundaries adapted from{" "}
+                <a href="https://www.naturalearthdata.com/">Natural Earth</a>.
+              </p>
+            </>
+          )}
+          <h2>Official sources</h2>
+          <p>
+            Select a service to see its status here. Summary and History link to
+            the provider’s original JSON data. A listed feed can be switched
+            off, in which case we show Unknown.
+          </p>
+          {australian && <Sources market="australia" />}
+          <Sources market="global" />
+        </>
+      )}
+      {section === "privacy" && (
+        <>
+          <p>
+            We do not require registration, request precise location or use
+            advertising trackers. Searches and location filtering stay in your
+            browser. Only your time zone and colour preference are saved in
+            local storage. Clear site data to remove them.
+          </p>
+          <h2>Country selection</h2>
+          <p>
+            When you open a link without a country, our hosting provider may
+            estimate your country from your network address. We use the country
+            code to choose a page. You can change it in the header. The choice
+            stays in the address of the page.
+          </p>
+          <h2>Network requests</h2>
+          <p>
+            Our server processes a network address to deliver pages and limit
+            excessive requests. The application holds rate counters in memory
+            for a minute. Application logs omit searches and IP addresses.
+            Infrastructure providers may process connection details. External
+            websites have their own privacy practices.
+          </p>
+        </>
+      )}
+      {section === "terms" && (
+        <>
+          <p>
+            This independent information service summarises public provider
+            reports. Coverage is partial and information can change. Confirm
+            important decisions directly with the provider. This site does not
+            provide emergency assistance.
+          </p>
+          <p>
+            Names identify their respective organisations. No listing implies
+            endorsement. Do not interfere with the service, evade limits or
+            republish source material without permission. These terms do not
+            exclude rights that cannot lawfully be excluded.
+          </p>
+        </>
+      )}
+      {section === "security" && (
+        <>
+          <p>
+            Report a suspected vulnerability privately to{" "}
+            <a href="mailto:security@outacheck.com">security@outacheck.com</a>.
+            Include the affected page, time, impact and safe steps to reproduce
+            the issue.
+          </p>
+          <p>
+            Please omit personal information, credentials and payment details.
+            Avoid automated load, accessing other people’s data or changing
+            systems. Give us time to investigate before sharing details
+            publicly.
+          </p>
+        </>
+      )}
+    </article>
+  );
+}

@@ -1,0 +1,539 @@
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { merge, catalog } from "../lib/data";
+import { pages } from "../lib/routes";
+async function respond(page: Page) {
+  const now = Date.now();
+  await page.route("**/api/v1/status", (route) =>
+    route.fulfill({
+      json: {
+        generated: new Date(now).toISOString(),
+        reports: merge(null, now).map((s, i) => ({
+          ...s,
+          status:
+            i === 0
+              ? "Degraded Performance"
+              : s.slug === "canva"
+                ? "Service Outage"
+                : "Operational",
+          observed: new Date(now).toISOString(),
+          expires: new Date(now + 120000).toISOString(),
+          components: [{ name: "Test component", status: "Operational" }],
+          events:
+            i === 0 || s.slug === "canva"
+              ? [
+                  {
+                    key: "event",
+                    title: i === 0 ? "Example in NSW" : "Global example in WA",
+                    locations: [i === 0 ? "NSW" : "WA"],
+                    kind: "incident",
+                    stage: "Investigating",
+                    started: new Date(now).toISOString(),
+                    published: new Date(now).toISOString(),
+                    observed: new Date(now).toISOString(),
+                    timeline: [],
+                    components: [],
+                    alternatives: [],
+                  },
+                ]
+              : [],
+        })),
+      },
+    }),
+  );
+}
+async function audit(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(
+    results.violations.map((v) => [
+      v.id,
+      ...v.nodes.slice(0, 3).map((n) => [n.target, n.failureSummary]),
+    ]),
+  ).toEqual([]);
+}
+test.describe("small screens", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 780 } });
+  test("the comparison table scrolls without moving the page", async ({
+    page,
+  }) => {
+    await respond(page);
+    await page.goto("/au/reliability/");
+    const table = page.getByRole("region", { name: "Provider comparisons" });
+    await table.press("ArrowRight");
+    await expect
+      .poll(() => table.evaluate((el) => el.scrollLeft))
+      .toBeGreaterThan(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await page.getByRole("button", { name: "Use dark mode" }).tap();
+    await expect(
+      page.getByRole("button", { name: "Use light mode" }),
+    ).toBeVisible();
+    await audit(page);
+  });
+  test("menu focus, touch targets and locality suggestions", async ({
+    page,
+  }) => {
+    await respond(page);
+    await page.goto("/au");
+    const menu = page.getByRole("button", { name: "Main menu" });
+    await menu.press("Enter");
+    const main = page.getByRole("navigation", { name: "Main" });
+    await expect(main.getByRole("link").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+    await expect(main).toBeHidden();
+    await menu.tap();
+    await main.getByRole("link", { name: "All services" }).tap();
+    await expect(page).toHaveURL(/\/services\/$/);
+    await expect(main).toBeHidden();
+    const search = page.getByRole("searchbox");
+    await search.tap();
+    await search.fill("3000");
+    const option = page.getByRole("button", {
+      name: "Melbourne VIC 3000",
+      exact: true,
+    });
+    await expect(option).toBeVisible();
+    const box = await option.boundingBox();
+    expect(box?.width).toBeGreaterThan(200);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    await option.tap();
+    await expect(page.locator(".applied")).toContainText("Melbourne");
+  });
+});
+
+test("a failed manual refresh cannot extend the last successful check", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route("**/api/v1/status", (route) => {
+    if (++calls > 1) return route.abort();
+    const now = Date.now();
+    return route.fulfill({
+      json: {
+        generated: new Date(now).toISOString(),
+        reports: merge(null, now).map((s) => ({
+          ...s,
+          status: "Operational",
+          observed: new Date(now).toISOString(),
+          expires: new Date(now + 3000).toISOString(),
+          components: [{ name: "Test component", status: "Operational" }],
+        })),
+      },
+    });
+  });
+  await page.goto("/au/services/ubank/");
+  const badges = page.locator(".detail .badge");
+  await expect(badges).toHaveText(["Operational", "Operational"]);
+  await page.getByRole("button", { name: "Refresh status" }).click();
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("Refresh failed");
+  await expect(badges).toHaveText(["Unknown", "Unknown"], { timeout: 8000 });
+  await expect(alert).toContainText("Last check has expired");
+  await audit(page);
+});
+
+async function holdStatusResponse(page: Page, path: string) {
+  const ready = Promise.withResolvers<void>();
+  await page.route("**/api/v1/status", async (route) => {
+    await ready.promise;
+    await route.fulfill({
+      json: {
+        generated: new Date().toISOString(),
+        reports: merge(null, 0).map((s) => ({
+          ...s,
+          evidence: "Live checks are not enabled",
+        })),
+      },
+    });
+  });
+  await page.goto(path);
+  await expect(page.getByText("Checking sources…")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  return ready.resolve;
+}
+
+test("the loading and disabled notices keep the overview in place", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  const release = await holdStatusResponse(page, "/au");
+  const summary = page.locator(".summary");
+  const before = await summary.boundingBox();
+  release();
+  await expect(page.locator(".warning")).toContainText("Live checks are off");
+  expect((await summary.boundingBox())?.y).toBe(before?.y);
+});
+
+test("short service names keep the refresh button on its own row while loading", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 412, height: 823 });
+  const release = await holdStatusResponse(page, "/au/services/azupay/");
+  const refresh = page.getByRole("button", { name: "Refresh status" });
+  const before = await refresh.boundingBox();
+  release();
+  await expect(refresh).toBeEnabled();
+  expect(await refresh.boundingBox()).toEqual(before);
+});
+
+test("the missing page offers a keyboard-accessible return to service status", async ({
+  page,
+}) => {
+  await page.goto("/404.html");
+  await expect(
+    page.getByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+  await audit(page);
+  await page.getByRole("link", { name: "Check service status" }).press("Enter");
+  await expect(page).toHaveURL(/\/global$/);
+  await expect(page.getByRole("searchbox")).toBeVisible();
+});
+for (const width of [1440, 390, 320]) {
+  test(
+    "keyboard, search, map, dark theme and accessibility at " + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 950 });
+      const errors: string[] = [];
+      page.on("pageerror", (err) => errors.push(err.message));
+      page.on("console", (msg) => {
+        if (/Content Security Policy/i.test(msg.text()))
+          errors.push(msg.text().slice(0, 140));
+      });
+      await respond(page);
+      await page.goto("/au");
+      await expect(page.getByText("Example in NSW")).toBeVisible();
+      await page.screenshot({
+        path: "test-results/home-" + width + ".png",
+        fullPage: true,
+      });
+      await page.locator("footer").screenshot({
+        path: "test-results/footer-" + width + ".png",
+      });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await audit(page);
+      await page.keyboard.press("/");
+      const field = page.getByRole("searchbox");
+      await expect(field).toBeFocused();
+      await field.fill("3000");
+      await page
+        .getByRole("button", { name: "Melbourne VIC 3000", exact: true })
+        .click();
+      await expect(page.getByText("Example in NSW")).toHaveCount(0);
+      await page
+        .getByRole("button", { name: /New South Wales/ })
+        .press("Enter");
+      await expect(page.getByText("Example in NSW")).toBeVisible();
+      await page.getByRole("button", { name: "Use dark mode" }).click();
+      await page.screenshot({
+        path: "test-results/dark-" + width + ".png",
+        fullPage: true,
+      });
+      await page.locator("footer").screenshot({
+        path: "test-results/footer-dark-" + width + ".png",
+      });
+      await audit(page);
+      await page.getByRole("link", { name: /ubank.*Degraded/ }).click();
+      await expect(page).toHaveURL(/\/services\/ubank\/$/);
+      await expect(
+        page.getByRole("heading", { name: "ubank", exact: true }),
+      ).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText("Test component")).toBeVisible();
+      await audit(page);
+      await page.locator("details summary").first().click();
+      await expect(
+        page.getByText("Verified alternatives", { exact: false }).first(),
+      ).toBeVisible();
+      expect(errors).toEqual([]);
+    },
+  );
+}
+test("unavailable API keeps unknown states and in-app source details", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/status", (route) => route.abort());
+  await page.goto("/au/services/ubank/");
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Refresh failed. No verified observation available" }),
+  ).toBeVisible();
+  await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Source and coverage" }),
+  ).toHaveAttribute("href", "/au/methodology/#ubank");
+});
+
+test("directory shows only internal service results and filters by region and category", async ({
+  page,
+}) => {
+  await respond(page);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto("/au/services/");
+  const directory = page.locator(".directory");
+  await expect(directory.locator("a.provider")).toHaveCount(catalog.length);
+  await expect(
+    directory.locator('a.provider[href^="/au/services/"] .badge'),
+  ).toHaveCount(catalog.length);
+  await expect(directory.locator(".scope")).toHaveCount(
+    catalog.filter((s) => s.market === "global").length,
+  );
+  await expect(page.locator(".counts .state2 strong")).toHaveText("0");
+  await expect(page.locator(".counts .state0 strong")).toHaveText(
+    String(catalog.filter((s) => s.market === "australia").length - 1),
+  );
+  const search = page.getByRole("searchbox");
+  await search.fill("Telstra");
+  await expect(page.locator(".suggest a")).toHaveCount(0);
+  await search.press("Enter");
+  await expect(directory.locator("a.provider")).toHaveCount(0);
+  await directory.getByRole("button", { name: "Clear filters" }).click();
+  await page
+    .getByLabel("Service category")
+    .selectOption("Banking and Payments");
+  await page.getByLabel("Filter by state or territory").selectOption("TAS");
+  await expect(directory.locator("a.provider")).toHaveCount(
+    catalog.filter(
+      (s) => s.market === "australia" && s.category === "Banking and Payments",
+    ).length,
+  );
+  await expect(directory.locator(".scope")).toHaveCount(0);
+  await audit(page);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await search.fill("Canva");
+  await page.locator(".suggest a").first().click();
+  await expect(page).toHaveURL(/services\/canva\//);
+  await expect(page.getByText(/Global design platform/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Source and coverage" }),
+  ).toHaveAttribute("href", "/au/methodology/#canva");
+  await expect(page.getByText("Service Outage", { exact: true })).toBeVisible();
+});
+
+test("home preview steps through providers and excludes global incidents from the map", async ({
+  page,
+}) => {
+  await respond(page);
+  await page.goto("/au");
+  await expect(page.getByText("Global example in WA")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /WA 0 reports/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Next services" }).click();
+  await expect(page.locator(".pager span")).toHaveText(/^7–12 of /);
+  await page
+    .getByLabel("Service category")
+    .selectOption("Banking and Payments");
+  await expect(page.locator(".directory a.provider")).toHaveCount(6);
+  await expect(page.locator(".pager")).toHaveCount(0);
+  await page.getByLabel("Service category").selectOption("");
+  await expect(page.locator(".pager span")).toHaveText(/^1–6 of /);
+  await page.getByRole("button", { name: /Degraded/ }).click();
+  await expect(page.locator(".directory a.provider")).toHaveCount(1);
+  await expect(page.locator(".directory a.provider")).toHaveText(/ubank/);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/au/services/");
+  await expect(page.locator(".directory a.provider")).toHaveCount(
+    catalog.length,
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await audit(page);
+});
+test("disabled feeds explain the missing evidence without a redirect", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/status", (route) =>
+    route.fulfill({
+      json: {
+        generated: new Date().toISOString(),
+        reports: merge(null, 0).map((s) => ({
+          ...s,
+          evidence: "Live checks are not enabled",
+        })),
+      },
+    }),
+  );
+  await page.goto("/au");
+  await expect(page.locator(".warning a")).toHaveAttribute(
+    "href",
+    "/au/methodology/#freshness",
+  );
+  await expect(page.locator(".map .bottom")).toContainText("No current data");
+  await expect(page.locator(".counts .state4 strong")).toHaveText(
+    String(catalog.filter((s) => s.market === "australia").length),
+  );
+  await page.getByRole("searchbox").fill("Telstra");
+  await expect(page.locator(".directory a.provider")).toHaveCount(0);
+  await expect(page.locator("main a[href^='https:']")).toHaveCount(0);
+  await audit(page);
+});
+
+test("footer links explain coverage and lead back to in-app evidence", async ({
+  page,
+}) => {
+  await respond(page);
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.goto("/au");
+  const footer = page.getByRole("navigation", { name: "Footer" });
+  await footer.getByRole("link", { name: "Australian feeds" }).click();
+  await expect(page).toHaveURL(/methodology\/#australia$/);
+  await expect(page.locator("#australia")).toBeInViewport();
+  await page.screenshot({ path: "test-results/sources-320.png" });
+  for (const link of await footer.locator('a[href*="#"]').all()) {
+    const href = await link.getAttribute("href");
+    await expect(page.locator("#" + href!.split("#")[1])).toHaveCount(1);
+  }
+  await expect(page.locator(".sources li")).toHaveCount(catalog.length);
+  for (const s of catalog) {
+    const row = page.locator(
+      'section[aria-labelledby="' + s.market + '"] #' + s.slug,
+    );
+    await expect(
+      row.getByRole("link", { name: s.name, exact: true }),
+    ).toHaveAttribute("href", "/au/services/" + s.slug + "/");
+    await expect(
+      row.getByRole("link", { name: s.name + " summary JSON" }),
+    ).toHaveAttribute("href", "https://" + s.host + "/api/v2/summary.json");
+    await expect(
+      row.getByRole("link", { name: s.name + " incident history JSON" }),
+    ).toHaveAttribute("href", "https://" + s.host + "/api/v2/incidents.json");
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page
+    .locator("#ubank")
+    .getByRole("link", { name: "ubank", exact: true })
+    .click();
+  await expect(page.locator(".evidence")).toContainText("Valid until");
+  await page.getByRole("link", { name: "Source and coverage" }).click();
+  await expect(page.locator("#ubank")).toBeInViewport();
+  await audit(page);
+});
+
+test("all public routes and metadata", async ({ page }) => {
+  test.setTimeout(90000);
+  await respond(page);
+  for (const [route, title] of Object.entries(pages)) {
+    const res = await page.goto("/au/" + route + "/");
+    await audit(page);
+    expect(res?.ok()).toBeTruthy();
+    expect(res?.headers()["content-security-policy"]).not.toContain(
+      "unsafe-inline",
+    );
+    await expect(page).toHaveTitle(new RegExp(title));
+    await expect(page.locator("link[rel=canonical]")).toHaveAttribute(
+      "href",
+      "https://outacheck.com/au/" + route + "/",
+    );
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  }
+});
+
+test("all country codes route from the root, preserving search and explicit choices", async ({
+  request,
+}) => {
+  const { countries } = await import("../lib/routes");
+  for (const code of [...countries, "xx", "t1", "zz", ""]) {
+    const response = await request.get("/?ref=one%20two&lang=en", {
+      headers: code ? { "CF-IPCountry": code.toUpperCase() } : {},
+      maxRedirects: 0,
+    });
+    const expected = countries.includes(code) ? code : "global";
+    expect(response.status()).toBe(302);
+    expect(response.headers().location).toBe(
+      "/" + expected + "?ref=one%20two&lang=en",
+    );
+    expect(response.headers()["cache-control"]).toContain("no-store");
+  }
+  for (const [path, status, location] of [
+    ["/services/canva/", 302, "/co/services/canva/"],
+    ["/services/ubank/", 308, "/au/services/ubank/"],
+    ["/nz", 200, undefined],
+    ["/zz", 404, undefined],
+    ["/co/services/ubank/", 404, undefined],
+    ["/robots.txt", 200, undefined],
+    ["/sitemap.xml", 200, undefined],
+  ] as const) {
+    const res = await request.get(path, {
+      headers: { "CF-IPCountry": "CO" },
+      maxRedirects: 0,
+    });
+    expect(res.status(), path).toBe(status);
+    expect(res.headers().location).toBe(location);
+  }
+});
+
+test("international views keep their prefix and show global evidence only", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(msg.text());
+  });
+  await respond(page);
+  await page.setExtraHTTPHeaders({ "CF-IPCountry": "CO" });
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/co$/);
+  await expect(page.getByText("Global example in WA")).toBeVisible();
+  await expect(page.getByText("Example in NSW", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.locator(".hero p")).toContainText("Colombia");
+  await expect(page.locator(".map")).toHaveCount(0);
+  await expect(page.locator(".summary .state2 strong")).toHaveText("1");
+  await expect(page.locator("header .brand")).toHaveText("outacheck");
+  await expect(page.locator("link[rel=canonical]")).toHaveAttribute(
+    "href",
+    "https://outacheck.com/global",
+  );
+  await expect(page.getByLabel("Country or territory")).toHaveValue("co");
+  await page.screenshot({ path: "test-results/colombia.png" });
+  await audit(page);
+  await page.getByRole("button", { name: "Outage", exact: false }).click();
+  await expect(page.locator(".directory a.provider")).toHaveCount(1);
+  await page.locator(".directory a.provider").click();
+  await expect(page).toHaveURL(/\/co\/services\/canva\/$/);
+  await page.getByLabel("Country or territory").selectOption("nz");
+  await expect(page).toHaveURL(/\/nz\/services\/canva\/$/);
+  await expect(page.getByLabel("Country or territory")).toHaveValue("nz");
+  await page.getByRole("link", { name: "Source and coverage" }).click();
+  await expect(page).toHaveURL(/\/nz\/methodology\/#canva$/);
+  await expect(page.locator(".sources li")).toHaveCount(
+    catalog.filter((s) => s.market === "global").length,
+  );
+  await expect(page.locator("#australia")).toHaveCount(0);
+  await expect(page.locator("#canva a").first()).toHaveAttribute(
+    "href",
+    "/nz/services/canva/",
+  );
+  await page.locator("header .brand").click();
+  await expect(page).toHaveURL(/\/nz$/);
+  await expect(page.locator(".hero p")).toContainText("New Zealand");
+  await page.setViewportSize({ width: 320, height: 840 });
+  await page.getByRole("button", { name: "Use dark mode" }).click();
+  await page.screenshot({ path: "test-results/nz-dark-320.png" });
+  await audit(page);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.getByLabel("Country or territory").selectOption("au");
+  await expect(page).toHaveURL(/\/au$/);
+  await expect(page.locator(".map")).toBeVisible();
+  await page.goto("/au/services/ubank/");
+  await page.getByLabel("Country or territory").selectOption("jp");
+  await expect(page).toHaveURL(/\/jp\/services\/$/);
+  await expect(page.locator(".directory a.provider")).toHaveCount(
+    catalog.filter((s) => s.market === "global").length,
+  );
+  expect(errors).toEqual([]);
+});

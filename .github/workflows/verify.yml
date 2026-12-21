@@ -1,0 +1,73 @@
+name: Verify release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan working tree for secrets
+        run: docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f dir /repo --redact --no-banner
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: Verify Python and migration round trip
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///ci.db
+        run: |
+          uv sync --locked
+          uv run --frozen ruff check server migrations ../scripts
+          uv run --frozen ruff format --check server migrations ../scripts
+          uv run --frozen mypy
+          uv run --frozen python -m pytest
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
+          uv run --frozen alembic downgrade base
+          uv run --frozen alembic upgrade head
+          uv run --frozen python -m pip_audit
+      - name: Verify public pages
+        working-directory: frontend
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm audit
+          pnpm run format:check
+          pnpm run lint
+          pnpm run typecheck
+          pnpm test
+          pnpm run build
+          pnpm exec playwright install --with-deps chromium
+          pnpm run e2e
+      - name: Exercise local PostgreSQL and Caddy
+        run: |
+          python scripts/init_secrets.py
+          docker compose config --quiet
+          docker compose build db api web
+          docker compose up --no-build -d --wait
+          docker compose run --rm --no-deps migrate python -m alembic check
+          python scripts/smoke.py
+      - name: Scan local deployment images
+        run: |
+          for image in outacheck-backend:local outacheck-web:local outacheck-postgres:local; do
+            docker image save "$image" -o "$RUNNER_TEMP/image.tar"
+            docker run --rm -v trivy-cache:/root/.cache -v "$RUNNER_TEMP/image.tar:/input.tar:ro" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /input.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --quiet
+          done
+      - if: always()
+        run: docker compose down

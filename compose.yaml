@@ -1,0 +1,153 @@
+name: outacheck
+x-secure: &secure
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
+  pids_limit: 128
+  restart: unless-stopped
+  logging:
+    options:
+      max-size: "5m"
+      max-file: "3"
+x-backend: &backend
+  <<: *secure
+  image: outacheck-backend:local
+  build:
+    context: .
+    dockerfile: infra/backend.Dockerfile
+  mem_limit: 384m
+services:
+  db:
+    <<: *secure
+    image: outacheck-postgres:local
+    build:
+      context: .
+      dockerfile: infra/postgres.Dockerfile
+    user: postgres
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: monitor
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [postgres,owner,reader,writer]
+    networks: [database]
+    volumes:
+      - records:/var/lib/postgresql/data
+      - ./infra/roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro
+    tmpfs:
+      - /run/postgresql:uid=70,gid=70,mode=0770
+      - /tmp:noexec,nosuid,nodev
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres","-d","monitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  migrate:
+    <<: *backend
+    command: ["python","-m","alembic","upgrade","head"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DB_ROLE: owner
+    secrets: [owner]
+    networks: [database]
+  api:
+    <<: *backend
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    secrets: [reader]
+    environment:
+      DB_ROLE: reader
+      ENABLED_SOURCES: ${ENABLED_SOURCES:-}
+    networks: [database,proxy]
+    healthcheck:
+      test: ["CMD","python","-c","import http.client as h; c=h.HTTPConnection('127.0.0.1',8000,timeout=3); c.request('GET','/api/health'); assert c.getresponse().status==200"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    <<: *backend
+    command: ["python","-m","server.worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    secrets: [writer]
+    environment:
+      DB_ROLE: writer
+      ENABLED_SOURCES: ${ENABLED_SOURCES:-}
+      POLL_UBANK: ${POLL_UBANK:-180}
+      POLL_TYRO: ${POLL_TYRO:-180}
+      POLL_OPTUS_SMS: ${POLL_OPTUS_SMS:-300}
+      POLL_NEXT_TELECOM: ${POLL_NEXT_TELECOM:-300}
+      POLL_AZUPAY: ${POLL_AZUPAY:-180}
+      POLL_PINCH: ${POLL_PINCH:-180}
+      POLL_AARNET: ${POLL_AARNET:-300}
+      POLL_SENTRIAN: ${POLL_SENTRIAN:-300}
+      POLL_ABR: ${POLL_ABR:-300}
+      POLL_ABRS: ${POLL_ABRS:-300}
+      POLL_ATO_BUSINESS: ${POLL_ATO_BUSINESS:-300}
+      POLL_ATO_AGENTS: ${POLL_ATO_AGENTS:-300}
+      POLL_ATO_SUPER: ${POLL_ATO_SUPER:-300}
+      POLL_NOWINFINITY: ${POLL_NOWINFINITY:-300}
+      POLL_WISE: ${POLL_WISE:-180}
+      POLL_AIRWALLEX: ${POLL_AIRWALLEX:-180}
+      POLL_CANVA: ${POLL_CANVA:-300}
+      POLL_XERO: ${POLL_XERO:-300}
+      POLL_DROPBOX: ${POLL_DROPBOX:-300}
+      POLL_GITHUB: ${POLL_GITHUB:-300}
+      POLL_JIRA: ${POLL_JIRA:-300}
+      POLL_DISCORD: ${POLL_DISCORD:-300}
+      POLL_SHOPIFY: ${POLL_SHOPIFY:-300}
+      POLL_LIGHTSPEED: ${POLL_LIGHTSPEED:-300}
+    networks: [database,egress]
+  web:
+    <<: *secure
+    image: outacheck-web:local
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      args:
+        NEXT_PUBLIC_GITHUB_URL: ${NEXT_PUBLIC_GITHUB_URL:-}
+        NEXT_PUBLIC_LINKEDIN_URL: ${NEXT_PUBLIC_LINKEDIN_URL:-}
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://:8080}
+    networks: [proxy,edge]
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - tls:/data
+      - config:/config
+    mem_limit: 128m
+  lighthouse:
+    profiles: [checks]
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      target: lighthouse
+    network_mode: service:web
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    shm_size: 1gb
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    volumes:
+      - ./frontend/test-results/linux:/web/frontend/test-results
+volumes:
+  records:
+  tls:
+  config:
+networks:
+  database: {internal: true}
+  proxy: {internal: true}
+  egress:
+  edge:
+secrets:
+  postgres: {file: ./secrets/postgres}
+  owner: {file: ./secrets/owner}
+  reader: {file: ./secrets/reader}
+  writer: {file: ./secrets/writer}
