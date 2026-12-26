@@ -4,7 +4,7 @@ This configuration defaults to a local evaluation on 127.0.0.1. No external depl
 
 ## Enable all approved feeds
 
-The operator confirmed permission for [all 32 catalogue feeds](DATA_SOURCES.md) on 26/12/2026. The earlier release rejects `all`. After release approval, follow the backup and release gates below and transfer the updated source while preserving host-local files. **Build the new images before changing the running environment.** No schema change is needed.
+The operator confirmed permission for [all 55 catalogue feeds](DATA_SOURCES.md). An older image may reject `all` or use an earlier catalogue. After release approval, follow the backup and release gates below and transfer the updated source while preserving host-local files. **Build the new images before changing the running environment.** No schema change is needed.
 
 1. SSH into the production server. Run `docker compose ls` to identify the running project and its Compose files. Open the existing deployment directory. Use the same project, environment file and host-local Neon override for **every** command below. If you normally pass `-p`, `-f` or `--env-file`, keep those options after `docker compose`. Run `docker compose ps` and confirm it lists the live `api`, `worker` and `web` services.
 2. Back up the production environment file privately. Run `docker compose build api web` with your deployment options. After the build succeeds, replace the `ENABLED_SOURCES` line in the server's environment file (normally `.env`) with the line below. Keep all other settings. Check that neither the shell nor the override replaces this value.
@@ -21,16 +21,16 @@ docker compose logs --since 5m worker
 curl -fsS https://outacheck.com/api/health
 ```
 
-4. Look for `poll_ok` for each summary and history. Check that health returns `{"ready":true}`. After the first batch, open the [status API](https://outacheck.com/api/v1/status) and [Australian overview](https://outacheck.com/au). Check that all 32 reports have recent `observed` times and future `expires` times. Investigate `poll_failed` or missing observations. Contradictory evidence still returns Unknown.
+4. Look for `poll_ok` for 55 summaries and 50 histories. IX Australia, Confluence, Granicus, Xbox and Salesforce have current checks only. Check that health returns `{"ready":true}`. After the first batch, open the [status API](https://outacheck.com/api/v1/status) and [Australian overview](https://outacheck.com/au). Check that all 55 reports have recent `observed` times and future `expires` times. Investigate `poll_failed` or missing observations. Contradictory evidence still returns Unknown.
 
-The value `all` follows the catalogue in the deployed images. Use an explicit comma-separated list to limit polling. Never mix `all` with slugs. Set `ENABLED_SOURCES=` to disable all feeds. Repeat step 3 for changes. Restore the earlier explicit list before rolling back to older images. Keep only one worker running.
+The value `all` follows the catalogue in the deployed images. Use an explicit comma-separated list to limit polling. Never mix `all` with slugs. Set `ENABLED_SOURCES=` to disable all feeds. Repeat step 3 for changes. Restore the earlier explicit list before rolling back to older images. Keep only one worker running. Review or remove the Salesforce AUS84 feed before [public Core reporting ends on 15/02/2027](https://help.salesforce.com/s/articleView?id=005468840&language=en_US&type=1).
 
 ## Enable the Australian feeds
 
 For Australian feeds only, use this value in step 2.
 
 ```dotenv
-ENABLED_SOURCES=ubank,tyro,next-telecom,optus-sms,azupay,pinch,aarnet,sentrian,abr,abrs,ato-business,ato-agents,ato-super,nowinfinity,zepto,qvalent,telair,firenet,lightning-ip,hey-you,turnpoint,medirecords
+ENABLED_SOURCES=ubank,tyro,next-telecom,optus-sms,azupay,pinch,aarnet,sentrian,abr,abrs,ato-business,ato-agents,ato-super,nowinfinity,zepto,qvalent,telair,firenet,lightning-ip,hey-you,turnpoint,medirecords,myowntel,ix-australia,class,playfootball,kaltura,genisys,pexa,nsw-lrs,data-wa,macquarie,ato-pls,xbox
 ```
 
 ### Publish the contact and dependency updates
@@ -68,7 +68,7 @@ Proxy outacheck.com through Cloudflare with Full (strict) TLS. In Network, enabl
 
 Restrict direct origin access and ensure the proxy sets the header itself. Bypass edge caching for the root, unprefixed pages and country redirects. Visit the root from several countries, check the 302 Location and Cache-Control headers, then open a different explicit country link and confirm the address stays unchanged. Verify /api/health and /sitemap.xml are served directly. IP estimates can be wrong, especially on VPNs.
 
-Disable HTML and script transformations, third-party injection and caching for /api/* and HTML. Cache immutable fingerprinted assets only. For a proxied origin restrict ingress to current trusted proxy ranges, configure trusted proxy handling and test client identity before relying on per-address limits. Otherwise the origin sees the proxy address. For another host, reproduce the same-origin API proxy and the redirects and rewrites from frontend/.next/countries.caddy. Use the matching per-market policies in frontend/.next/headers.json. A bare static upload lacks country routing, API routing and the CSP. Never reuse hashes from another build.
+Disable HTML and script transformations, third-party injection and caching for /api/* and HTML. Cache immutable fingerprinted assets only. For a proxied origin restrict ingress to current trusted proxy ranges, configure trusted proxy handling and test client identity before relying on per-address limits. Otherwise the origin sees the proxy address. For another host, reproduce the same-origin API proxy and the redirects and rewrites from frontend/.next/countries.caddy. Use the matching per-page policies in frontend/.next/headers.json. A bare static upload lacks country routing, API routing and the CSP. Never reuse hashes from another build.
 
 ## Existing installations
 

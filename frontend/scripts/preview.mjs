@@ -61,10 +61,13 @@ createServer(async (req, res) => {
   const path = target.slice(1) + (target.endsWith("/") ? "index.html" : "");
   const mime = types[extname(path)];
   if (!files.has(path) || !mime) {
-    res.writeHead(404, { ...headers[market], "Content-Type": types[".html"] });
+    res.writeHead(404, { ...headers.default, "Content-Type": types[".html"] });
     res.end(readFileSync("out/404.html"));
     return;
   }
-  res.writeHead(200, { ...headers[market], "Content-Type": mime });
+  res.writeHead(200, {
+    ...(headers[path] ?? headers.default),
+    "Content-Type": mime,
+  });
   res.end(readFileSync(join("out", path)));
 }).listen(4173, "127.0.0.1");

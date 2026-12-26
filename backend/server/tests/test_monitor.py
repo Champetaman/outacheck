@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from server import api, transport, worker
 from server.adapters import ADAPTERS
-from server.config import SOURCES, enabled, load_catalogue
+from server.config import NATIVE_FEEDS, SOURCES, enabled, load_catalogue
 from server.db import Base, Record, Snapshot
 from server.domain import Status, report, save, save_events
 
@@ -61,13 +61,109 @@ def db() -> Engine:
     return engine
 
 
-@pytest.mark.parametrize("slug", SOURCES)
+@pytest.mark.parametrize("slug", [s for s in SOURCES if s not in NATIVE_FEEDS])
 def test_attribution(slug: str) -> None:
     feed = payload(slug)
     assert ADAPTERS[slug].summary(encode(feed), NOW)[1].status == Status.UP
     feed["page"]["id"] = "unknown"
     with pytest.raises(ValueError):
         ADAPTERS[slug].summary(encode(feed), NOW)
+
+
+def xbox_payload() -> dict[str, Any]:
+    state = {"Name": "None", "Id": 1}
+    total = {"State": "None", "Id": 1, "LastUpdated": STAMP}
+
+    def category(key: int) -> dict[str, Any]:
+        return {
+            "Id": key,
+            "Name": f"Category {key}",
+            "Status": state,
+            "Scenarios": [{"Id": key + 100, "Status": state, "Incidents": []}],
+        }
+
+    return {
+        "Status": {"Overall": total, "SelectedScenarios": total},
+        "CoreServices": [category(k) for k in (13, 14, 20, 21, 22, 23, 24, 25, 26)],
+        "Titles": [category(15), category(16)],
+    }
+
+
+def salesforce_payload() -> dict[str, Any]:
+    return {
+        "key": "AUS84",
+        "location": "APAC",
+        "environment": "production",
+        "isActive": True,
+        "updatedAt": STAMP,
+        "Products": [{"key": "Salesforce_Services", "isActive": True}],
+        "Incidents": [],
+        "status": "OK",
+    }
+
+
+@pytest.mark.parametrize("slug", NATIVE_FEEDS)
+def test_pinned_current_feeds(slug: str, db: Engine) -> None:
+    src = SOURCES[slug]
+    adapter = ADAPTERS[slug]
+    feed = xbox_payload() if slug == "xbox" else salesforce_payload()
+    published, reading = adapter.summary(encode(feed), NOW)
+    assert reading.status == Status.UP
+    for change in ({"page": "abcdefghijkl"}, {"path": "//other"}, {"current_only": False}):
+        with pytest.raises(ValueError):
+            load_catalogue(json.dumps([src.model_dump() | change]).encode())
+    with pytest.raises(ValueError):
+        transport.fetch(slug, "history")
+    with pytest.raises(ValueError):
+        adapter.history(encode(feed), NOW)
+    with Session(db) as session:
+        save(session, src, NOW, published, reading)
+        assert report(session, src, NOW, True).url == "https://" + src.host + src.path
+        with pytest.raises(ValueError):
+            adapter.summary(b"{}", NOW + timedelta(seconds=10))
+        expired = report(session, src, NOW + timedelta(seconds=src.freshness), True)
+        assert expired.status == Status.UNKNOWN
+        assert all(c.status == Status.UNKNOWN for c in expired.components)
+
+
+def test_xbox_requires_explicit_consistent_categories_and_scenarios() -> None:
+    adapter = ADAPTERS["xbox"]
+    feed = xbox_payload()
+    with pytest.raises(ValueError):
+        adapter.summary(encode(feed), NOW + timedelta(minutes=6))
+    category = feed["CoreServices"][0]
+    scenario = category["Scenarios"][0]
+    scenario["Incidents"] = [{"body": "ignored"}]
+    assert adapter.summary(encode(feed), NOW)[1].status == Status.UNKNOWN
+    scenario["Status"] = {"Name": "Limited", "Id": 2}
+    assert adapter.summary(encode(feed), NOW)[1].status == Status.SLOW
+    scenario["Status"] = {"Name": "None", "Id": 2}
+    assert adapter.summary(encode(feed), NOW)[1].status == Status.UNKNOWN
+    category["Scenarios"].append(scenario)
+    with pytest.raises(ValueError, match="Duplicate"):
+        adapter.summary(encode(feed), NOW)
+    feed["CoreServices"].pop()
+    with pytest.raises(ValueError, match="categories"):
+        adapter.summary(encode(feed), NOW)
+
+
+def test_salesforce_requires_active_matching_instance() -> None:
+    adapter = ADAPTERS["salesforce"]
+    feed = salesforce_payload()
+    for change in ({"key": "AUS85"}, {"environment": "sandbox"}, {"isActive": False}):
+        with pytest.raises(ValueError):
+            adapter.summary(encode(feed | change), NOW)
+    with pytest.raises(ValueError, match="retired"):
+        adapter.summary(encode(feed), datetime(2027, 2, 15, tzinfo=UTC))
+    incident = {"id": 1, "status": "Investigating", "instanceKeys": ["AUS84"], "updatedAt": STAMP}
+    feed["Incidents"] = [incident]
+    assert adapter.summary(encode(feed), NOW)[1].status == Status.UNKNOWN
+    feed["Incidents"].append(incident)
+    with pytest.raises(ValueError):
+        adapter.summary(encode(feed), NOW)
+    feed["Incidents"] = [incident | {"instanceKeys": ["AUS85"]}]
+    with pytest.raises(ValueError):
+        adapter.summary(encode(feed), NOW)
 
 
 @pytest.mark.parametrize(
@@ -92,6 +188,7 @@ def test_conflicting_and_missing() -> None:
     feed["incidents"] = [notice()]
     result = ADAPTER.summary(encode(feed), NOW)[1]
     assert result.status == Status.UNKNOWN
+    assert "1 open incident" in result.evidence
     assert result.events[0].locations == ["NSW"]
     assert "script" not in result.model_dump_json()
     feed["incidents"][0]["name"] = "<img src=x>"
@@ -99,6 +196,30 @@ def test_conflicting_and_missing() -> None:
         ADAPTER.summary(encode(feed), NOW)
     with pytest.raises(ValueError):
         ADAPTER.summary(b'{"incidents":[]}', NOW)
+
+
+def test_operational_components_with_open_incidents(db: Engine) -> None:
+    source = SOURCES["wise"]
+    feed = payload(source.slug)
+    feed["incidents"] = [
+        notice() | {"id": key, "status": stage, "page_id": source.page}
+        for key, stage in (("one", "identified"), ("two", "monitoring"))
+    ]
+    published, reading = ADAPTERS[source.slug].summary(encode(feed), NOW)
+    with Session(db) as session:
+        save(session, source, NOW, published, reading)
+        current = report(session, source, NOW, True)
+        assert current.status == Status.UNKNOWN
+        assert current.components[0].status == Status.UP
+        assert "operational" in current.evidence and "2 open incidents" in current.evidence
+        expired = report(session, source, NOW + timedelta(seconds=source.freshness), True)
+        assert expired.evidence == "Last check has expired" and not expired.events
+    feed["incidents"] = []
+    feed["status"]["indicator"] = "minor"
+    conflict = ADAPTERS[source.slug].summary(encode(feed), NOW)[1]
+    assert conflict.status == Status.UNKNOWN and "overall status" in conflict.evidence
+    feed["status"]["indicator"] = "none"
+    assert ADAPTERS[source.slug].summary(encode(feed), NOW)[1].status == Status.UP
 
 
 def test_invalid_interval() -> None:
@@ -192,7 +313,9 @@ def test_all_enabled_once(monkeypatch: pytest.MonkeyPatch, selection: str) -> No
     monkeypatch.setenv("ENABLED_SOURCES", selection)
     monkeypatch.setattr(worker, "poll", fake)
     assert worker.main(True) == 1
-    assert sorted(calls) == sorted((s, k) for s in SOURCES for k in ("summary", "history"))
+    expected = [(s, "summary") for s in SOURCES]
+    expected.extend((s, "history") for s, src in SOURCES.items() if not src.current_only)
+    assert sorted(calls) == sorted(expected)
     assert all(k == "summary" for _, k in calls[: len(SOURCES)])
 
 

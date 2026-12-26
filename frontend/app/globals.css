@@ -399,6 +399,38 @@ p {
   font-weight: 620;
   letter-spacing: -0.04em;
 }
+.market-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.market-counts span {
+  white-space: nowrap;
+}
+.regional-parts {
+  grid-column: 1 / -1;
+  padding: 0 0 12px;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.provider:has(.regional-parts) {
+  padding-top: 14px;
+}
+.regional-parts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 6px 0 0;
+}
+.regional-parts .badge {
+  flex-shrink: 0;
+  background: transparent;
+  padding: 2px 0;
+}
 .state0 {
   --tone: #007453;
   --tint: #e2f8ef;
@@ -606,6 +638,20 @@ small {
   background: #6741c9;
   color: #fff;
   font-style: italic;
+}
+.mark.xbox,
+.mark.geforce-now {
+  background: #d9f6ec;
+  color: #066751;
+}
+.mark.twitch,
+.mark.vimeo-ott {
+  background: #ebecff;
+  color: #4236a5;
+}
+.mark.epic-games {
+  color: white;
+  background: #20242a;
 }
 .mark[class*="ato-"] {
   background: #224762;
@@ -1281,6 +1327,9 @@ footer {
   .counts button > span:last-child {
     width: 100%;
   }
+  .market-counts {
+    justify-content: center;
+  }
   .hero > div {
     width: 100%;
   }
@@ -1425,6 +1474,13 @@ footer {
   }
   .counts strong {
     font-size: 22px;
+  }
+  .market-counts {
+    font-size: 11px;
+    flex-direction: column;
+  }
+  .regional-parts {
+    grid-row: 3;
   }
   .counts .indicator {
     width: 28px;

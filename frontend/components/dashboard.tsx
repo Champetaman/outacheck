@@ -55,6 +55,9 @@ import {
   here,
   isLocal,
   matchedConnection,
+  games,
+  gameParts,
+  regionalParts,
   regionalReading,
   resultStatus,
   severity,
@@ -75,6 +78,10 @@ const orders: Record<string, string> = {
   recent: "Last checked",
 };
 const categoryIcons: Record<string, typeof Radio> = {
+  Accounting: Landmark,
+  Gaming: Play,
+  "Media and Streaming": Radio,
+  "Property and Conveyancing": Building2,
   "Banking and Payments": Landmark,
   "Telecommunications and Internet": Radio,
   "Government Services": Building2,
@@ -91,19 +98,9 @@ function Badge({ status }: { status: Status }) {
     </span>
   );
 }
-function Refresh({
-  provider,
-  national = false,
-}: {
-  provider?: Service;
-  national?: boolean;
-}) {
+function Refresh({ reports }: { reports?: Service[] }) {
   const { services, zone, loading, failed, refresh } = useMonitor();
-  const last = (
-    provider
-      ? [provider]
-      : services.filter((s) => !national || s.market === "australia")
-  )
+  const last = (reports ?? services)
     .flatMap((s) => (s.observed ? [s.observed] : []))
     .sort()
     .at(-1);
@@ -133,26 +130,33 @@ function Refresh({
 function Summary({
   selected,
   select,
+  counted,
+  region,
+  scope,
 }: {
   selected: string;
   select: (v: string) => void;
+  counted: Service[];
+  region: State | "";
+  scope: string;
 }) {
-  const { services, australian } = useMonitor();
-  const counted = services.filter(
-    (s) => !australian || s.market === "australia",
-  );
+  const { australian } = useMonitor();
+  const globalOnly = !australian || scope === "global";
+  const combined = australian && !region && !scope;
+  const localCount = counted.filter((s) => s.market === "australia").length;
+  const heading =
+    region || (globalOnly ? "Global" : combined ? "Service" : "National");
   return (
-    <section
-      className="summary"
-      aria-label={australian ? "Australian feeds" : "Global feeds"}
-    >
+    <section className="summary" aria-labelledby="overview">
       <div className="heading">
-        <h2>{australian ? "National" : "Global"} overview</h2>
-        <Refresh national={australian} />
+        <h2 id="overview">{heading} overview</h2>
+        <Refresh reports={counted} />
       </div>
       <div className="counts">
         {statuses.map((status, i) => {
           const Icon = icons[i];
+          const matching = counted.filter((s) => s.status === status);
+          const au = matching.filter((s) => s.market === "australia").length;
           return (
             <button
               className={"state" + i}
@@ -163,19 +167,33 @@ function Summary({
               <span className="indicator">
                 <Icon size={21} />
               </span>
-              <strong>
-                {counted.filter((s) => s.status === status).length}
-              </strong>
-              <span>{labels[i]}</span>
+              <strong>{matching.length}</strong>
+              <span>
+                {labels[i]}
+                {combined && (
+                  <small className="market-counts">
+                    <span>{au} AU</span>{" "}
+                    <span>{matching.length - au} global</span>
+                  </small>
+                )}
+              </span>
             </button>
           );
         })}
       </div>
       <p className="coverage">
-        {counted.length}{" "}
-        {australian
-          ? "Australian feeds · Global feeds are excluded."
-          : "global feeds · Reports may cover other countries."}
+        {combined
+          ? localCount +
+            " Australian and " +
+            (counted.length - localCount) +
+            " global feeds. Global reports can include disruptions overseas."
+          : globalOnly
+            ? "Global reports can include disruptions overseas."
+            : region
+              ? "Only reports covering " +
+                states[region] +
+                " count. Some providers group several regions."
+              : "Australian feeds only."}
       </p>
     </section>
   );
@@ -208,7 +226,9 @@ function SearchBox({
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);
-  const matches = services.filter((s) => matchService(s, search));
+  const matches = services.filter(
+    (s) => matchService(s, search) || matchedConnection(s, search),
+  );
   const placesFound = lookup(places, search);
   const jump = () => {
     setShow(false);
@@ -363,9 +383,7 @@ function Directory({
     let diff = 0;
     if (order === "priority") diff = rank(a) - rank(b);
     if (order === "status")
-      diff =
-        severity.indexOf(resultStatus(a, query)) -
-        severity.indexOf(resultStatus(b, query));
+      diff = severity.indexOf(a.status) - severity.indexOf(b.status);
     if (order === "recent")
       diff =
         (Date.parse(b.observed ?? "") || 0) -
@@ -380,6 +398,7 @@ function Directory({
   const visible = home ? rows.slice(start, start + perPage) : rows;
   function row(s: Service) {
     const connection = matchedConnection(s, query);
+    const parts = region ? regionalParts(s, region) : [];
     return (
       <Link
         key={s.slug}
@@ -394,7 +413,17 @@ function Directory({
           <div>
             <strong>{connection?.label ?? s.name}</strong>
             <small>
-              {connection ? (
+              {region && parts.length ? (
+                <span>
+                  {s.slug === "genisys"
+                    ? parts[0].name.split(" · ")[1].split(" - ")[0]
+                    : region}{" "}
+                  ·{" "}
+                  {parts.length === 1
+                    ? "1 component"
+                    : parts.length + " components"}
+                </span>
+              ) : connection ? (
                 "Via " + s.name
               ) : order === "industry" ? (
                 <span className="service-scope">{s.scope}</span>
@@ -405,11 +434,32 @@ function Directory({
             </small>
           </div>
         </div>
-        <Badge status={resultStatus(s, query)} />
+        <Badge status={s.status} />
         <span className="verified" title={stamp(s.observed, zone)}>
           {stamp(s.observed, zone, s.evidence !== "Last check has expired")}
         </span>
         <ChevronRight size={17} />
+        {parts.length > 0 && (
+          <ul className="regional-parts">
+            {parts.map((part) => {
+              const [group, leaf] = part.name.split(" · ");
+              const label =
+                s.slug === "pexa"
+                  ? group === "Stamp Duty Services"
+                    ? "Stamp duty"
+                    : "Workspace and lodgement"
+                  : s.slug === "ix-australia"
+                    ? "Internet exchange"
+                    : leaf.replace(/^.*? - /, "");
+              return (
+                <li key={part.name}>
+                  <span>{label}</span>
+                  <Badge status={part.status} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </Link>
     );
   }
@@ -425,7 +475,7 @@ function Directory({
       <div className="panel">
         <div className="provider head">
           <span>Provider</span>
-          <span>Status</span>
+          <span>{region ? region + " status" : "Status"}</span>
           <span>Last verified</span>
         </div>
         {grouped
@@ -705,8 +755,8 @@ function OutageMap({
         </div>
       </div>
       <p className="coverage">
-        Only regional components and current notices count. Grey means unknown
-        or no local evidence.
+        Only regional services, components and current notices count. Grey means
+        unknown or no local evidence.
       </p>
     </section>
   );
@@ -867,7 +917,13 @@ function Compare({
                     {s.market === "global" && " (global)"}
                     {s.truncated && " (limited)"}
                   </th>
-                  <td>{s.history.length ? m.count : "No records"}</td>
+                  <td>
+                    {s.current_only
+                      ? "Current only"
+                      : s.history.length
+                        ? m.count
+                        : "No records"}
+                  </td>
                   <td>{duration(m.down)}</td>
                   <td>{duration(m.mean)}</td>
                   <td>
@@ -945,17 +1001,27 @@ export function Dashboard({ section }: { section?: Section }) {
     setScope("");
     setOrder(home ? "priority" : "industry");
   };
-  const relevant = services.filter(
+  const candidates = services.filter(
     (s) =>
-      (!category || s.category === category) &&
-      (!scope || s.market === scope) &&
-      (!status ||
-        ((!australian || s.market === "australia") &&
-          resultStatus(s, query) === status)),
+      (!category || s.category === category) && (!scope || s.market === scope),
   );
-  const matches = relevant.filter(
+  const matching = candidates.filter(
     (s) => matchService(s, query) || matchedConnection(s, query),
   );
+  // Count the same results we display, before applying the status button itself.
+  const counted = matching.flatMap((s) => {
+    if (!region) return [{ ...s, status: resultStatus(s, query) }];
+    if (!isLocal(s, region, place?.name) || matchedConnection(s, query))
+      return [];
+    return [{ ...s, status: regionalReading([s], region, place?.name).status }];
+  });
+  const localServices = counted.filter((s) => !status || s.status === status);
+  const relevant = status
+    ? candidates.filter((s) => localServices.some((row) => row.slug === s.slug))
+    : candidates;
+  const matches = status
+    ? matching.filter((s) => relevant.includes(s))
+    : matching;
   const entries = (key: "events" | "history") =>
     relevant.flatMap((s) =>
       s[key]
@@ -973,9 +1039,6 @@ export function Dashboard({ section }: { section?: Section }) {
     .filter(({ e }) => e.kind === "maintenance")
     .filter(local);
   const activeHere = active.filter(local);
-  const localServices = matches.filter(
-    (s) => !region || isLocal(s, region, place?.name),
-  );
   return (
     <>
       <div className={home ? "hero" : "intro"}>
@@ -1031,18 +1094,20 @@ export function Dashboard({ section }: { section?: Section }) {
             ? "Live checks are off. Status stays Unknown until verified."
             : loading && !services.some((s) => s.observed)
               ? "Checking provider reports. Unverified services show Unknown."
-              : "Unknown means there’s no verified current status."}{" "}
+              : "Unknown means the reports are missing, expired or conflicting."}{" "}
         <Link className="link" href="/methodology/#freshness">
           How checks work
         </Link>
       </p>
       {directory ? (
         <Summary
+          counted={counted}
+          scope={scope}
+          region={region}
           selected={status}
           select={(s) => {
             setPage(0);
             setStatus(s);
-            if (scope === "global") setScope("");
           }}
         />
       ) : (
@@ -1152,7 +1217,7 @@ export function Dashboard({ section }: { section?: Section }) {
                     ? states[region] + " reports"
                     : "",
                 region && directory
-                  ? "Rows show provider status. The map shows regional evidence."
+                  ? "Open a service for its full report."
                   : "",
               ]
                 .filter(Boolean)
@@ -1229,8 +1294,13 @@ export function Detail({ slug }: { slug: string }) {
   const s = services.find((item) => item.slug === slug)!;
   const events = s.events.map((e) => ({ s, e }));
   const connected = connections.filter((entry) => entry.slug === slug);
+  const products = games
+    .filter((game) => game.slug === slug)
+    .map((game) => ({ ...game, parts: gameParts(s, game.label) }));
   const parts = s.components.filter(
-    (c) => !connected.some((entry) => entry.component === c.name),
+    (c) =>
+      !connected.some((entry) => entry.component === c.name) &&
+      !products.some((game) => game.parts.includes(c)),
   );
   return (
     <article className="detail">
@@ -1244,20 +1314,31 @@ export function Detail({ slug }: { slug: string }) {
           <h1>{s.name}</h1>
           <Badge status={s.status} />
         </div>
-        <Refresh provider={s} />
+        <Refresh reports={[s]} />
       </div>
       <p>
         {s.scope} · {s.services}
       </p>
       <p role={failed ? "alert" : undefined}>
         {failed ? "Refresh failed. " : ""}
-        {s.status === "Operational"
+        {s.status === "Operational" && s.components.length > 1
           ? "All " +
             s.components.length +
             " reported components are operational"
-          : s.evidence}
+          : s.status === "Operational"
+            ? "The reported component is operational"
+            : s.evidence}
         .{s.observed && <> Last verified {stamp(s.observed, zone)}.</>}
         {s.published && <> Provider update {stamp(s.published, zone)}.</>}
+        {s.status === "Unknown" &&
+          events.some(({ e }) => e.kind === "incident") && (
+            <>
+              {" "}
+              <a className="link" href="#incidents">
+                View open incidents
+              </a>
+            </>
+          )}
       </p>
       <p className="evidence">
         {s.expires && s.observed && s.evidence !== "Last check has expired"
@@ -1289,6 +1370,24 @@ export function Detail({ slug }: { slug: string }) {
           </div>
         </section>
       )}
+      {products.map((game) => (
+        <section key={game.key} id={game.key}>
+          <h2>
+            {game.label} <Badge status={resultStatus(s, game.label)} />
+          </h2>
+          <div className="parts">
+            {game.parts.map((part) => (
+              <div key={part.name}>
+                <span>{part.name.slice(game.label.length + 3)}</span>
+                <Badge status={part.status} />
+              </div>
+            ))}
+          </div>
+          {!game.parts.length && (
+            <p>No current component report is available.</p>
+          )}
+        </section>
+      ))}
       {(parts.length > 0 || !connected.length) && <h2>Service components</h2>}
       <div className="parts">
         {parts.map((c, i) => {
@@ -1303,17 +1402,27 @@ export function Detail({ slug }: { slug: string }) {
       {!s.components.length && (
         <p className="empty">No current component report is available.</p>
       )}
-      <div className="pair">
-        <Events
-          type="active"
-          entries={events.filter(({ e }) => e.kind === "incident")}
-        />
-        <Events
-          type="work"
-          entries={events.filter(({ e }) => e.kind === "maintenance")}
-        />
-      </div>
-      <Events type="resolved" entries={s.history.map((e) => ({ s, e }))} />
+      {!s.path && (
+        <div className="pair" id="incidents">
+          <Events
+            type="active"
+            entries={events.filter(({ e }) => e.kind === "incident")}
+          />
+          <Events
+            type="work"
+            entries={events.filter(({ e }) => e.kind === "maintenance")}
+          />
+        </div>
+      )}
+      {s.current_only ? (
+        <p className="coverage">
+          {s.path
+            ? "This report covers current status only. Incident details, maintenance schedules and history are unavailable."
+            : "This feed covers current status only. Incident history is unavailable."}
+        </p>
+      ) : (
+        <Events type="resolved" entries={s.history.map((e) => ({ s, e }))} />
+      )}
       <p className="note">
         Provider reports cover the service as a whole. Local impact may vary.{" "}
         <Link href="/methodology/#coverage">View coverage</Link>

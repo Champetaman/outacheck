@@ -123,7 +123,7 @@ def report(session: Session, source: Source, now: datetime, active: bool) -> Rep
     result = Report(
         slug=source.slug,
         market=source.market,
-        url="https://" + source.host + "/api/v2/summary.json",
+        url="https://" + source.host + source.path,
         scope=source.scope,
     )
     if not active:
@@ -152,6 +152,8 @@ def report(session: Session, source: Source, now: datetime, active: bool) -> Rep
                 Component(name=c.name, status=Status.UNKNOWN) for c in data.components
             ]
             result.evidence = "Last check has expired"
+    if source.current_only:
+        return result
     rows = session.scalars(
         select(Record)
         .where(Record.source == source.slug, Record.started >= now - timedelta(days=366))

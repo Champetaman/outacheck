@@ -1,7 +1,7 @@
 """Only structured facts enter storage. Publisher prose and links are never interpreted."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -204,14 +204,176 @@ class Statuspage:
             status = Status.UP
         else:
             status = Status.UNKNOWN
-        evidence = (
-            f"{len(parts)} component reports · provider indicator {feed.status.indicator}"
-            if status != Status.UNKNOWN
-            else "Insufficient or conflicting component reports"
-        )
+        evidence = f"{len(parts)} component reports · provider indicator {feed.status.indicator}"
+        if status == Status.UNKNOWN:
+            if not parts:
+                evidence = "The provider did not report any individual components"
+            elif Status.UNKNOWN in states:
+                evidence = "The provider reported an unrecognised component status"
+            elif events:
+                incidents = (
+                    "1 open incident" if len(events) == 1 else f"{len(events)} open incidents"
+                )
+                evidence = f"All reported components are operational, but the provider still has {incidents}"
+            else:
+                evidence = (
+                    "All reported components are operational, but the provider’s overall "
+                    "status does not confirm this"
+                )
         return utc(feed.page.updated_at), Reading(
             status=status, components=parts, events=events + work, evidence=evidence
         )
 
 
-ADAPTERS = {slug: Statuspage(source) for slug, source in SOURCES.items()}
+class XboxState(External):
+    Id: int
+    Name: Label
+
+
+class Scenario(External):
+    Id: int
+    Status: XboxState
+    Incidents: list[dict[str, object]] = Field(max_length=100)
+
+
+class XboxService(External):
+    Id: int
+    Name: Label
+    Status: XboxState
+    Scenarios: list[Scenario] = Field(min_length=1, max_length=100)
+
+
+class XboxOverall(External):
+    Id: int
+    State: Label
+    LastUpdated: AwareDatetime
+
+
+class XboxRollup(External):
+    Overall: XboxOverall
+    SelectedScenarios: XboxOverall
+
+
+class XboxSummary(External):
+    Status: XboxRollup
+    CoreServices: list[XboxService] = Field(max_length=30)
+    Titles: list[XboxService] = Field(max_length=30)
+
+
+def xbox_state(name: str, code: int) -> Status:
+    # Microsoft sends an explicit state and ID even when no services are affected.
+    if (name, code) == ("None", 1):
+        return Status.UP
+    if code != 1:
+        return {"Limited": Status.SLOW, "Major outage": Status.OUT}.get(name, Status.UNKNOWN)
+    return Status.UNKNOWN
+
+
+def xbox_summary(raw: bytes, now: datetime) -> tuple[datetime, Reading]:
+    feed = XboxSummary.model_validate_json(raw)
+    # No page ID in this format. Bind the AU endpoint to both sets of service IDs.
+    if sorted(c.Id for c in feed.CoreServices) != [13, 14, 20, 21, 22, 23, 24, 25, 26] or sorted(
+        c.Id for c in feed.Titles
+    ) != [15, 16]:
+        raise ValueError("Unexpected Xbox categories")
+    totals = (feed.Status.Overall, feed.Status.SelectedScenarios)
+    if any(not -30 <= (now - t.LastUpdated).total_seconds() <= 300 for t in totals):
+        raise ValueError("Invalid Xbox timestamp")
+    signals = {xbox_state(t.State, t.Id) for t in totals}
+    parts = []
+    seen: set[int] = set()
+    for service in feed.CoreServices + feed.Titles:
+        states = {xbox_state(service.Status.Name, service.Status.Id)}
+        for scenario in service.Scenarios:
+            if scenario.Id in seen:
+                raise ValueError("Duplicate Xbox scenario")
+            seen.add(scenario.Id)
+            state = xbox_state(scenario.Status.Name, scenario.Status.Id)
+            states.add(Status.UNKNOWN if state == Status.UP and scenario.Incidents else state)
+        status = aggregate(states)
+        signals.add(status)
+        parts.append(Component(name=service.Name, status=status))
+    return utc(feed.Status.Overall.LastUpdated), Reading(
+        status=aggregate(signals), components=parts, evidence="Xbox service and scenario reports"
+    )
+
+
+def aggregate(states: set[Status]) -> Status:
+    for status in (Status.OUT, Status.SLOW, Status.UNKNOWN):
+        if status in states:
+            return status
+    return Status.UP if states == {Status.UP} else Status.UNKNOWN
+
+
+class SalesforceProduct(External):
+    key: Literal["Salesforce_Services"]
+    isActive: bool
+
+
+class SalesforceIncident(External):
+    id: int
+    status: Label
+    instanceKeys: list[Label] = Field(max_length=2000)
+    updatedAt: AwareDatetime
+
+
+class SalesforceSummary(External):
+    key: Literal["AUS84"]
+    environment: Literal["production"]
+    location: Literal["APAC"]
+    isActive: bool
+    status: Label
+    updatedAt: AwareDatetime
+    Products: list[SalesforceProduct] = Field(min_length=1, max_length=1)
+    Incidents: list[SalesforceIncident] = Field(max_length=100)
+
+
+def salesforce_summary(raw: bytes, now: datetime) -> tuple[datetime, Reading]:
+    feed = SalesforceSummary.model_validate_json(raw)
+    # Salesforce is withdrawing public Core status on 15/02/2027.
+    if now >= datetime(2027, 2, 15, tzinfo=UTC):
+        raise ValueError("Public Core status retired")
+    if (
+        not feed.isActive
+        or not feed.Products[0].isActive
+        or feed.updatedAt > now + timedelta(seconds=30)
+    ):
+        raise ValueError("Invalid Salesforce instance")
+    if len({i.id for i in feed.Incidents}) != len(feed.Incidents) or any(
+        feed.key not in i.instanceKeys or i.updatedAt > now + timedelta(seconds=30)
+        for i in feed.Incidents
+    ):
+        raise ValueError("Invalid Salesforce incident")
+    status = {
+        "OK": Status.UP,
+        "MAJOR_INCIDENT": Status.OUT,
+        "MINOR_INCIDENT": Status.SLOW,
+        "MAINTENANCE": Status.WORK,
+    }.get(feed.status, Status.UNKNOWN)
+    if status == Status.UP and any(i.status != "Resolved" for i in feed.Incidents):
+        status = Status.UNKNOWN
+    return utc(feed.updatedAt), Reading(
+        status=status,
+        components=[Component(name="Sales and Service · AUS84", status=status)],
+        evidence="Salesforce Trust instance report for AUS84 only",
+    )
+
+
+class Adapter:
+    def __init__(self, source: Source):
+        self.source = source
+
+    def summary(self, raw: bytes, now: datetime) -> tuple[datetime, Reading]:
+        if self.source.slug == "xbox":
+            return xbox_summary(raw, now)
+        if self.source.slug == "salesforce":
+            return salesforce_summary(raw, now)
+        return Statuspage(self.source).summary(raw, now)
+
+    def history(self, raw: bytes, now: datetime) -> list[Event]:
+        if self.source.current_only:
+            raise ValueError("Current reports only")
+        return Statuspage(self.source).history(raw, now)
+
+
+ADAPTERS = {slug: Adapter(source) for slug, source in SOURCES.items()}

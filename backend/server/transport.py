@@ -11,7 +11,6 @@ from ipaddress import IPv6Address, ip_address
 from .config import SOURCES
 
 LIMIT = 512 * 1024
-PATHS = {"summary": "/api/v2/summary.json", "history": "/api/v2/incidents.json"}
 
 
 def destinations(host: str) -> list[str]:
@@ -47,8 +46,14 @@ class PinnedConnection(HTTPSConnection):
 
 
 def fetch(slug: str, kind: str) -> bytes:
-    host = SOURCES[slug].host
-    path = PATHS[kind]
+    source = SOURCES[slug]
+    host = source.host
+    if kind == "summary":
+        path = source.path
+    elif kind == "history" and not source.current_only:
+        path = "/api/v2/incidents.json"
+    else:
+        raise ValueError("Unsupported feed")
     conn = PinnedConnection(host, 443, timeout=4)
     try:
         conn.request(

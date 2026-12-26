@@ -3,22 +3,22 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countries, markets, pages } from "../lib/routes.ts";
 
-// Keep each policy bounded as the number of country aliases grows. Both
-// policies include the common error pages and only their own HTML templates.
-const hashes = { au: new Set(), global: new Set() };
+// Each page permits its own scripts and shared error pages. Adding a service
+// must not increase the header size or script permissions on any other page.
+const hashes = new Map([["default", new Set()]]);
 for (const file of readdirSync("out", { recursive: true })) {
   if (!file.endsWith(".html")) continue;
   const html = readFileSync(join("out", file), "utf8");
-  const market = file.split(/[/\\]/)[0];
+  const path = file.replaceAll("\\", "/");
+  const key = markets.includes(path.split("/")[0]) ? path : "default";
+  if (!hashes.has(key)) hashes.set(key, new Set());
   for (const [, attrs, script] of html.matchAll(
     /<script([^>]*)>([\s\S]*?)<\/script>/gi,
   )) {
     if (/\bsrc=/.test(attrs) || !script) continue;
     const hash =
       "'sha256-" + createHash("sha256").update(script).digest("base64") + "'";
-    for (const key of markets) {
-      if (!markets.includes(market) || key === market) hashes[key].add(hash);
-    }
+    hashes.get(key).add(hash);
   }
 }
 const common = {
@@ -30,28 +30,34 @@ const common = {
   "Cross-Origin-Opener-Policy": "same-origin",
 };
 const headers = {};
-let security =
-  "header -Server\n@au path /au /au/*\n@global not path /au /au/*\n";
-for (const key of markets) {
+let security = "header -Server\nmap {path} {page_policy} {\n";
+// Caddy applies the first match before the country rewrite. Put Australian
+// pages first, then let every other two-letter alias use the global export.
+for (const key of [...hashes.keys()].sort()) {
+  const scripts = new Set([...hashes.get(key), ...hashes.get("default")]);
   const policy =
     "default-src 'none'; script-src 'self' " +
-    Array.from(hashes[key]).join(" ") +
+    [...scripts].join(" ") +
     "; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'";
-  if (!hashes[key].size || policy.length > 12000)
+  if (!hashes.get(key).size || policy.length > 12000)
     throw Error("Check script hashes for " + key);
   headers[key] = { ...common, "Content-Security-Policy": policy };
-  security +=
-    "header @" +
-    key +
-    " {\n" +
-    Object.entries(headers[key])
-      .map(([k, v]) => k + ' "' + v + '"')
-      .join("\n") +
-    "\n}\n";
-  console.log(
-    "Protected " + hashes[key].size + " inline script hashes for " + key,
-  );
+  if (key === "default") continue;
+  if (!/^(au|global)\/([a-z0-9-]+\/)*index\.html$/.test(key))
+    throw Error("Invalid export path " + key);
+  const route = key
+    .replace(/\/index\.html$/, "")
+    .replace(/^global\b/, "(global|[a-z][a-z])");
+  security += `  ~^/${route}(/(index[.]html)?)?$ "${policy}"\n`;
 }
+security += `  default "${headers.default["Content-Security-Policy"]}"\n}\n`;
+security +=
+  "header {\n" +
+  Object.entries(common)
+    .map(([k, v]) => k + ' "' + v + '"')
+    .join("\n") +
+  '\nContent-Security-Policy "{page_policy}"\n}\n';
+console.log("Protected " + (hashes.size - 1) + " pages and shared errors");
 writeFileSync(".next/headers.json", JSON.stringify(headers));
 writeFileSync(".next/security.caddy", security);
 

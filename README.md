@@ -1,6 +1,6 @@
 # outacheck
 
-[outacheck](https://outacheck.com) is an independent service status monitor. The [Australian directory](http://127.0.0.1:8080/au/services/) groups 32 feeds by industry, including health and care. Choose a city, suburb or state to narrow regional reports. The map shows a selected provider or all matching Australian feeds. Every listing opens a local service page with evidence, components and incident history. The [source guide](http://127.0.0.1:8080/au/methodology/) explains scope and expiry.
+[outacheck](https://outacheck.com) is an independent service status monitor. The [Australian directory](http://127.0.0.1:8080/au/services/) groups 55 feeds across 13 industries. Choose a city, suburb or state to narrow regional reports. The map shows a selected provider or all matching Australian feeds. Every listing opens a local service page with evidence, components and any available incident history. The [source guide](http://127.0.0.1:8080/au/methodology/) explains scope and expiry.
 
 For help or to report a security issue privately, email [support@outacheck.com](mailto:support@outacheck.com). Send privacy enquiries to [privacy@outacheck.com](mailto:privacy@outacheck.com).
 
@@ -8,7 +8,7 @@ For help or to report a security issue privately, email [support@outacheck.com](
 
 The public address is `https://outacheck.com`. When the site receives a country from [Cloudflare IP Geolocation](https://developers.cloudflare.com/network/ip-geolocation/), Caddy sends visitors to a lowercase country path. For example, Australia uses `/au`, Colombia uses `/co`, New Zealand uses `/nz` and the United Kingdom uses `/gb`. The [country list](frontend/lib/routes.ts) covers all 249 ISO 3166-1 alpha-2 codes and XK for Kosovo. Missing or unrecognised locations open `/global`.
 
-Choose a country in the header to change views. Direct country links stay in that country, including when opened over a VPN. The [Australian view](http://127.0.0.1:8080/au) includes local and global services, Australian postcodes and a map. The [international view](http://127.0.0.1:8080/co) covers ten global feeds. It uses the device time zone. Country routing does not add local providers or translations.
+Choose a country in the header to change views. Direct country links stay in that country, including when opened over a VPN. The [Australian view](http://127.0.0.1:8080/au) includes local and global services, Australian postcodes and a map. The [international view](http://127.0.0.1:8080/co) covers 21 global feeds. It uses the device time zone. Country routing does not add local providers or translations.
 
 ## Project layout
 
@@ -45,7 +45,7 @@ python scripts/smoke.py
 
 Visit [the local site](http://127.0.0.1:8080). Only Caddy binds host ports, both loopback. The default local request opens the global view. To simulate a Colombian visit, run `curl -I -H "CF-IPCountry: CO" http://127.0.0.1:8080/` and check for a 302 to `/co`. Stop it with `docker compose down`. Keep the database volume and secrets together.
 
-The catalogue has 22 Australian and 10 global feeds. Only Australian feeds contribute to the national overview and map. The example environment leaves `ENABLED_SOURCES` empty for offline verification. Unset any shell override first. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship.
+The catalogue has 34 Australian and 21 global feeds. The service overview counts matching directory results and shows both shares. Choose Australian only for national totals. Selecting a state shows matching regional components, jurisdiction-specific services and notices. Global reports stay off the map. The example environment leaves `ENABLED_SOURCES` empty for offline verification. Unset any shell override first. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship.
 
 Set `ENABLED_SOURCES=all` in the root `.env` to check all approved feeds, or list individual slugs separated by commas. This release requires a rebuild before using `all`. Follow the [server instructions](DEPLOYMENT.md#enable-all-approved-feeds). See the [source review](DATA_SOURCES.md) for scope and limitations.
 

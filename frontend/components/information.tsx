@@ -27,19 +27,25 @@ function Sources({ market }: { market: "australia" | "global" }) {
               <span>Expires after {s.freshness / 60} min</span>
               <a
                 rel="noreferrer"
-                href={"https://" + s.host + "/api/v2/summary.json"}
+                href={"https://" + s.host + (s.path ?? "/api/v2/summary.json")}
                 aria-label={s.name + " summary JSON"}
               >
                 Summary
               </a>
-              {" · "}
-              <a
-                rel="noreferrer"
-                href={"https://" + s.host + "/api/v2/incidents.json"}
-                aria-label={s.name + " incident history JSON"}
-              >
-                History
-              </a>
+              {s.current_only ? (
+                " · Current only"
+              ) : (
+                <>
+                  {" · "}
+                  <a
+                    rel="noreferrer"
+                    href={"https://" + s.host + "/api/v2/incidents.json"}
+                    aria-label={s.name + " incident history JSON"}
+                  >
+                    History
+                  </a>
+                </>
+              )}
             </div>
           </li>
         ))}
@@ -95,12 +101,13 @@ export function Information({
           </nav>
           <h2 id="labels">What the labels mean</h2>
           <p>
-            We check a provider’s public component reports. Operational means
-            every listed component is explicitly operational, the provider
-            indicator is clear and there are no open incidents. A service outage
-            includes partial or major outages. Degraded performance means a
-            component is impaired. Scheduled maintenance covers work in
-            progress. Future work appears separately.
+            We check a provider’s public reports. Operational requires an
+            explicit all-clear for the service or its listed components. An open
+            incident can keep the overall status Unknown even when every
+            component is operational. A service outage includes partial or major
+            outages. Degraded performance means a component is impaired.
+            Scheduled maintenance covers work in progress. Future work appears
+            separately.
           </p>
           <p>
             Unknown means we lack current, consistent evidence. A failed request
@@ -124,12 +131,13 @@ export function Information({
           <p>
             {australian ? (
               <>
-                The national overview counts Australian feeds. One organisation
-                can publish separate reports for different products. For
-                example, Optus SMS Suite covers business messaging. It cannot
-                tell you whether your mobile has reception. Global reports can
-                include disruptions overseas. Selecting a state or territory
-                hides them.
+                The service overview counts the directory matches. Each total
+                shows the Australian (AU) and global shares. Choose Australian
+                only for national totals. One organisation can publish separate
+                reports for different products. For example, Optus SMS Suite
+                covers business messaging. It cannot tell you whether your
+                mobile has reception. Global reports can include disruptions
+                overseas. Selecting a state or territory hides them.
               </>
             ) : (
               <>
@@ -138,6 +146,14 @@ export function Information({
                 country-specific feeds for this view.
               </>
             )}
+          </p>
+          <p>
+            Feeds marked “Current only” have no incident history here.
+            Salesforce covers the AUS84 production instance alone.
+            {australian &&
+              " Xbox covers Microsoft’s Australian service categories and the checks within each one."}{" "}
+            Granicus reports council software platforms. It cannot confirm the
+            status of an individual council website.
           </p>
           <p>
             A result labelled “Via” covers the named integration as reported by
@@ -169,17 +185,20 @@ export function Information({
               <p>
                 Choose a city, suburb or postcode to see reports for its state
                 or territory. A regional report may cover a different part of
-                the state. Service rows show the provider’s overall status. The
-                map uses matching Australian feeds. Choose one in the map menu
-                to see just that provider.
+                the state. The directory shows matching components, notices and
+                services specific to that jurisdiction. Open a service for the
+                provider’s full report. Genisys groups NSW, ACT and NT together
+                and VIC, TAS and SA together. A shared report cannot pinpoint
+                which area is affected.
               </p>
               <p>
-                Colours reflect explicit regional components and current notices
-                that name a state, territory or capital city. We show an outage
-                before degraded performance, then maintenance in progress. Green
-                requires a verified operational component in that region. Grey
-                means evidence is missing or unclear. National reports, global
-                feeds and future work cannot colour a state on their own.
+                Colours reflect state services, regional components and current
+                notices that name a state, territory or capital city. We show an
+                outage before degraded performance, then maintenance in
+                progress. Green requires a verified operational component in
+                that region. Grey means evidence is missing or unclear. National
+                reports, global feeds and future work cannot colour a state on
+                their own.
               </p>
               <p>
                 Locality index adapted from{" "}

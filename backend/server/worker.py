@@ -48,7 +48,12 @@ def poll(slug: str, kind: str) -> bool:
 
 
 def main(once: bool) -> int:
-    due = {(s, k): 0.0 for k in ("summary", "history") for s in sorted(enabled())}
+    due = {
+        (s, k): 0.0
+        for s in sorted(enabled())
+        for k in ("summary", "history")
+        if k == "summary" or not SOURCES[s].current_only
+    }
     if not due:
         log("no_sources_enabled")
     # Separate batches avoid concurrent writes to the same publisher's records.

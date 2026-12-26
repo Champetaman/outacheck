@@ -68,7 +68,17 @@
 - [x] Support `ENABLED_SOURCES=all` for all 32 feeds. Set the private local environment and confirm Compose passes the value to both services. Verify each catalogue interval in Compose and the offline example.
 - [x] Add industry groups, city and scope filters, sorting, locally served marks, integration results and a service selector for state colours. Check the desktop and phone layouts at 1440, 390 and 320 px in light and dark modes.
 - [x] Pass both dependency audits, formatting, lint, types, 60 backend tests, 13 frontend unit tests, 20 browser scenarios, the SQLite migration round trip, the static build, all three Docker builds, PostgreSQL schema comparison and local smoke tests with polling off. The optional full Lighthouse suite and image scans were not repeated.
-- [ ] After release approval, rebuild on the server, apply the production environment, verify summary and history checks for all 32 feeds and confirm contact links and inbox delivery.
+
+## Status consistency and regional coverage on 27/12/2026
+
+- [x] Reproduce the Wise conflict against the public API and publisher. Keep Unknown for conflicting reports, explain the open incident count and make the reports easy to reach. Show matching counts with Australian and global shares. Keep national and regional views free of global feeds.
+- [x] Move Xero into Accounting alongside Class. Record the operator’s confirmation and verify all 23 new summaries and 18 eligible histories through the worker. The [source review](DATA_SOURCES.md#review-on-27122026) covers the current-only feeds, council platforms, Sony, broadcasters and excluded Sonic pages.
+- [x] Check all eight state and territory filters, shared provider regions, separate PEXA components, Fortnite search, source links and expiry. Review light and dark layouts at desktop and narrow widths.
+- [x] Check mobile results with fresh summaries from nine regional providers, Wise and Epic Games. The sample showed eight services in NSW, four in the NT and five in each other state and territory. Counts can change as reports arrive or expire.
+- [x] Build per-page script policies within the existing size cap. Check all 96 canonical pages, internal links, New Zealand aliases and inline scripts through local Caddy. Confirm all 55 configured feed intervals and disabled polling in the isolated stack. Pass SQLite migration round trip, PostgreSQL schema comparison and smoke tests.
+- [x] Pass both dependency audits, formatting, lint, type checks, 86 backend tests, 16 frontend unit tests and 23 browser scenarios. The optional Lighthouse suite and image scans were not repeated.
+- [ ] Review or remove Salesforce AUS84 before 15/02/2027 when Salesforce retires public Core reporting. No customer credentials are used.
+- [ ] After release approval, rebuild on the server, verify 55 summaries and 50 eligible histories and confirm contact links and inbox delivery. No deployment was made.
 
 ## Remaining operational checks
 

@@ -1,9 +1,25 @@
 """Read-only deployment checks. Always connect to local Caddy."""
 
+import base64
+import hashlib
 import json
+import re
 import time
 from http.client import HTTPConnection
 from pathlib import Path
+
+
+def check_scripts(path: str, policy: str, body: bytes) -> None:
+    if not policy or len(policy) > 12000 or "unsafe-" in policy:
+        raise RuntimeError(f"Unexpected script policy for {path}")
+    scripts = re.findall(rb"<script([^>]*)>(.*?)</script>", body, re.I | re.S)
+    inline = [script for attrs, script in scripts if b"src=" not in attrs and script]
+    if not inline:
+        raise RuntimeError(f"No inline scripts found on {path}")
+    for script in inline:
+        digest = base64.b64encode(hashlib.sha256(script).digest()).decode("ascii")
+        if f"'sha256-{digest}'" not in policy:
+            raise RuntimeError(f"Missing script hash for {path}")
 
 
 def check_routing() -> None:
@@ -43,9 +59,11 @@ def check_routing() -> None:
     ):
         connection.request("GET", path, headers={"CF-IPCountry": "AU"})
         response = connection.getresponse()
-        response.read()
+        body = response.read()
         if response.status != expected:
             raise RuntimeError(f"{path}: {response.status}")
+        if expected in (200, 404):
+            check_scripts(path, response.headers.get("Content-Security-Policy", ""), body)
     for path in ("/", "/au", "/co", "/about/", "/api/health"):
         connection.request("POST", path)
         response = connection.getresponse()
@@ -81,10 +99,8 @@ def check() -> None:
         body = res.read()
         if res.status != 200:
             raise RuntimeError(f"{path}: {res.status}")
-        if path in ("/au", "/global"):
-            policy = res.headers["Content-Security-Policy"]
-            if not policy or "sha256-" not in policy or "unsafe-" in policy:
-                raise RuntimeError("Unexpected script policy")
+        if res.headers.get_content_type() == "text/html":
+            check_scripts(path, res.headers.get("Content-Security-Policy", ""), body)
             if not res.headers.get("Strict-Transport-Security") or b"Example in NSW" in body:
                 raise RuntimeError("Invalid deployment")
         if path == "/sitemap.xml" and any(route.encode() not in body for route in routes):

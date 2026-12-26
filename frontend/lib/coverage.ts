@@ -43,17 +43,80 @@ export function mentions(e: Incident, region: State) {
   );
 }
 
-// Match only reviewed regional component names. For example, SA on Xero means South Africa.
-export function componentState(slug: string, name: string): State | undefined {
+// These feeds cover a single jurisdiction. Other feeds need explicit component matches.
+const jurisdictions: Partial<Record<string, State>> = {
+  "data-wa": "WA",
+  "nsw-lrs": "NSW",
+  macquarie: "NSW",
+};
+const genisysRegions: State[][] = [
+  ["NSW", "ACT", "NT"],
+  ["VIC", "TAS", "SA"],
+  ["QLD"],
+];
+const pexaGroups = [
+  "Workspace Creation, Document Preparation & Lodgement Services",
+  "Stamp Duty Services",
+];
+
+// Only reviewed combinations of publisher, component group and leaf identify a region.
+export function componentRegions(slug: string, name: string): State[] {
   if (slug === "lightning-ip" && name === "IP Voice · IP Voice - NSW Server")
-    return "NSW";
-  if (slug !== "telair") return;
-  return regions.find((r) => name.startsWith(r + " Data · " + r + " - "));
+    return ["NSW"];
+  if (slug === "genisys")
+    return (
+      genisysRegions.find((group) =>
+        ["NBN", "Fibre"].some(
+          (type) =>
+            name ===
+            "Network Connectivity (Australia) · " +
+              group.join(" / ") +
+              " - " +
+              type +
+              " Service",
+        ),
+      ) ?? []
+    );
+  return regions.filter((r) => {
+    if (slug === "telair") return name.startsWith(r + " Data · " + r + " - ");
+    if (slug === "myowntel")
+      return name.startsWith(r + " - Internet Services · " + r + " - ");
+    if (slug === "ix-australia")
+      return r !== "NT" && name === "Peering Fabric · " + r + "-IX";
+    if (slug === "pexa")
+      return pexaGroups.some((group) => name === group + " · " + r);
+    return false;
+  });
+}
+
+export function regionalParts(s: Service, region: State) {
+  return s.components.filter((c) =>
+    componentRegions(s.slug, c.name).includes(region),
+  );
+}
+
+function linkedToRegion(slug: string, name: string, region: State) {
+  // Incident components omit their group. PEXA uses the state code for both groups.
+  if (slug === "pexa") return name === region;
+  if (slug === "telair" || slug === "myowntel")
+    return name.startsWith(region + " - ");
+  if (slug === "ix-australia")
+    return region !== "NT" && name === region + "-IX";
+  if (slug === "lightning-ip")
+    return region === "NSW" && name === "IP Voice - NSW Server";
+  return (
+    slug === "genisys" &&
+    componentRegions(
+      slug,
+      "Network Connectivity (Australia) · " + name,
+    ).includes(region)
+  );
 }
 
 export function here(e: Incident, s: Service, region: State | "", city = "") {
   if (!region) return true;
   if (s.market !== "australia") return false;
+  if (jurisdictions[s.slug]) return jurisdictions[s.slug] === region;
   if (city) {
     const words = (text: string) =>
       " " +
@@ -66,21 +129,23 @@ export function here(e: Incident, s: Service, region: State | "", city = "") {
   }
   return (
     mentions(e, region) ||
-    (s.slug === "telair" &&
-      e.components.some((c) => c.startsWith(region + " - ")))
+    e.components.some((name) => linkedToRegion(s.slug, name, region))
   );
 }
 
 export function isLocal(s: Service, region: State, city = "") {
   return (
     s.market === "australia" &&
+    !!s.observed &&
+    !!s.expires &&
     s.evidence !== "Last check has expired" &&
-    (s.components.some((c) => componentState(s.slug, c.name) === region) ||
+    (jurisdictions[s.slug] === region ||
+      regionalParts(s, region).length > 0 ||
       s.events.some((e) => here(e, s, region, city)))
   );
 }
 
-export function regionalReading(services: Service[], region: State) {
+export function regionalReading(services: Service[], region: State, city = "") {
   const signals: Status[] = [];
   let reports = 0;
   for (const s of services) {
@@ -91,26 +156,38 @@ export function regionalReading(services: Service[], region: State) {
       s.evidence === "Last check has expired"
     )
       continue;
-    const parts = s.components.filter(
-      (c) => componentState(s.slug, c.name) === region,
-    );
+    if (jurisdictions[s.slug]) {
+      if (jurisdictions[s.slug] === region) {
+        signals.push(s.status);
+        reports += s.events.filter(
+          (e) =>
+            !e.resolved &&
+            (e.kind === "incident" ||
+              e.stage === "In progress" ||
+              e.stage === "Verifying"),
+        ).length;
+      }
+      continue;
+    }
+    const parts = regionalParts(s, region);
     signals.push(...parts.map((c) => c.status));
     for (const e of s.events) {
-      if (e.resolved || !here(e, s, region)) continue;
+      if (e.resolved || !here(e, s, region, city)) continue;
       if (e.kind === "maintenance") {
         if (e.stage !== "In progress" && e.stage !== "Verifying") continue;
         signals.push("Scheduled Maintenance");
       } else {
         // A report can mention a region without establishing an outage there.
         // Do not borrow the state of unrelated components or paint a conflict green.
-        const linked = s.components.filter(
-          (c) =>
+        const linked = s.components.filter((c) => {
+          const locations = componentRegions(s.slug, c.name);
+          return (
             e.components.some(
               (name) => c.name === name || c.name.endsWith(" · " + name),
             ) &&
-            (!componentState(s.slug, c.name) ||
-              componentState(s.slug, c.name) === region),
-        );
+            (!locations.length || locations.includes(region))
+          );
+        });
         const impact = worst(linked.map((c) => c.status));
         signals.push(impact === "Operational" ? "Unknown" : impact);
       }
@@ -121,6 +198,24 @@ export function regionalReading(services: Service[], region: State) {
 }
 
 export const connections = [
+  {
+    slug: "granicus",
+    key: "opencities",
+    label: "OpenCities",
+    component: "govAccess - Website and Content · OpenCities",
+  },
+  {
+    slug: "granicus",
+    key: "openforms",
+    label: "OpenForms",
+    component: "govService · OpenForms",
+  },
+  {
+    slug: "granicus",
+    key: "engagementhq",
+    label: "EngagementHQ ANZ",
+    component: "govDelivery - EngagementHQ · EHQ - ANZ",
+  },
   {
     slug: "lightning-ip",
     key: "cloudflare",
@@ -177,10 +272,20 @@ export const connections = [
   },
 ];
 
+export const games = [
+  { slug: "epic-games", key: "fortnite", label: "Fortnite" },
+  { slug: "epic-games", key: "rocket-league", label: "Rocket League" },
+  { slug: "epic-games", key: "fall-guys", label: "Fall Guys" },
+];
+
+export function gameParts(s: Service, label: string) {
+  return s.components.filter((part) => part.name.startsWith(label + " · "));
+}
+
 export function matchedConnection(s: Service, search: string) {
   const term = search.toLowerCase().trim();
   if (term.length < 3 || s.name.toLowerCase().includes(term)) return;
-  return connections.find(
+  return [...connections, ...games].find(
     (c) => c.slug === s.slug && c.label.toLowerCase().includes(term),
   );
 }
@@ -188,6 +293,13 @@ export function matchedConnection(s: Service, search: string) {
 export function resultStatus(s: Service, query: string): Status {
   const match = matchedConnection(s, query);
   if (!match) return s.status;
+  if (s.slug === "epic-games") {
+    const status = worst(gameParts(s, match.label).map((part) => part.status));
+    return status === "Operational" &&
+      (s.status === "Unknown" || s.events.some((e) => e.kind === "incident"))
+      ? "Unknown"
+      : status;
+  }
   const values = connections
     .filter(
       (c) =>

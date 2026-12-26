@@ -8,6 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 if TYPE_CHECKING:
     from sqlalchemy import Engine
 
+SUMMARY_PATH = "/api/v2/summary.json"
+# Native feeds use their own region or instance identity in place of a Statuspage ID.
+NATIVE_FEEDS = {
+    "xbox": ("xnotify.xboxlive.com", "AU/en-AU", "/servicestatusv6/AU/en-AU", "australia"),
+    "salesforce": ("api.status.salesforce.com", "AUS84", "/v1/instances/AUS84/status", "global"),
+}
+
 
 class Source(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
@@ -19,7 +26,9 @@ class Source(BaseModel):
         Field(max_length=253, pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"),
     ]
     market: Literal["australia", "global"]
-    page: Annotated[str, Field(pattern="^[a-z0-9]{12}$")]
+    page: Annotated[str, Field(pattern="^[a-z0-9]{12}$")] | Literal["AU/en-AU", "AUS84"]
+    path: str = SUMMARY_PATH
+    current_only: bool = False
     scope: str
     services: str
     interval: int
@@ -37,6 +46,13 @@ def load_catalogue(raw: bytes) -> dict[str, Source]:
     sources = TypeAdapter(list[Source]).validate_json(raw)
     if any(s.slug == "all" for s in sources):
         raise ValueError("Reserved catalogue slug")
+    for source in sources:
+        identity = (source.host, source.page, source.path, source.market)
+        if source.slug in NATIVE_FEEDS:
+            if identity != NATIVE_FEEDS[source.slug] or not source.current_only:
+                raise ValueError("Unexpected native feed")
+        elif source.path != SUMMARY_PATH or len(source.page) != 12:
+            raise ValueError("Unexpected Statuspage endpoint")
     for key in ("slug", "host", "page"):
         if len({getattr(s, key) for s in sources}) != len(sources):
             raise ValueError("Duplicate catalogue " + key)
