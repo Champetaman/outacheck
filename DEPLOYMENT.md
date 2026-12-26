@@ -2,9 +2,42 @@
 
 This configuration defaults to a local evaluation on 127.0.0.1. No external deployment, DNS change, publication or subscription is part of verification.
 
+## Enable the Australian feeds
+
+The operator confirmed permission for [14 Australian feeds](DATA_SOURCES.md) on 26/12/2026. The existing release supports these feeds. You can switch them on without rebuilding or migrating the database.
+
+1. SSH into the production server. Run `docker compose ls` to identify the running project and its Compose files. Open the existing deployment directory. Use the same project, environment file and host-local Neon override for **every** command below. If you normally pass `-p`, `-f` or `--env-file`, keep those options after `docker compose`. Run `docker compose ps` and confirm it lists the live `api`, `worker` and `web` services.
+2. Back up the production environment file privately. Replace the `ENABLED_SOURCES` line in that file (normally `.env`) with the line below. Keep all other settings. Check that neither the shell nor the override replaces this value.
+
+```dotenv
+ENABLED_SOURCES=ubank,tyro,next-telecom,optus-sms,azupay,pinch,aarnet,sentrian,abr,abrs,ato-business,ato-agents,ato-super,nowinfinity
+```
+
+3. Apply the setting to both services. A simple restart does not reload the environment. Leave the database and web service running.
+
+```sh
+docker compose config --quiet && docker compose up -d --no-deps --no-build --wait api worker
+docker compose logs --since 5m worker
+curl -fsS https://outacheck.com/api/health
+```
+
+4. Look for `poll_ok` for each summary and history. Check that health returns `{"ready":true}`. After the first batch, open the [status API](https://outacheck.com/api/v1/status) and [Australian overview](https://outacheck.com/au). Check that Australian reports have recent `observed` times and future `expires` times. Investigate `poll_failed` or missing observations. The ten global feeds should still say “Live checks are not enabled”.
+
+To disable a feed, remove its slug from the list. Set `ENABLED_SOURCES=` to disable all feeds. Repeat step 3. Keep only one worker running.
+
+### Publish the contact and dependency updates
+
+Enabling feeds does not replace the application images. To publish the tested code, transfer the updated source and lockfiles to the deployment directory, preserving the host-local configuration, secrets and override. Follow the backup and release checks below. For a source build using the repository’s shared API and worker image, run the following commands with the same production Compose options.
+
+```sh
+docker compose build api web && docker compose up -d --no-deps --no-build --wait api worker web
+```
+
+Repeat the health and feed checks. Confirm the email links on [About](https://outacheck.com/au/about/), [Responsible disclosure](https://outacheck.com/au/security/) and [Privacy policy](https://outacheck.com/au/privacy/).
+
 ## Release gates
 
-1. Obtain recorded permission for each automated integration, publisher attribution, retention and public display. Keep ENABLED_SOURCES empty until then. Check privacy and terms against actual hosting arrangements. Verify control of the domain and the proposed security@outacheck.com inbox.
+1. Keep each publisher’s approval and terms for automation, attribution, retention and display on file. Enable only approved feeds. Check privacy and terms against actual hosting arrangements. Verify domain control and delivery to support@outacheck.com for support and security reports and privacy@outacheck.com for privacy enquiries.
 2. Run the README checks. The GitHub workflow builds, tests and scans local images on its runner with read-only repository permissions. It has no deployment credentials, registry push or release upload. Review any scanner finding and update affected pins before promotion. Use the tested revision and a fresh lock check.
 3. Test backup restoration, upstream failure, alerts, clock synchronisation and accessibility on the target. Review the threat model. Verify a supported Docker version, firewall rules, security updates and storage capacity. Limit SSH access. Use only reviewed, trusted local users in the Docker group.
 4. Run production steps only with launch authorisation. Rehearse on an isolated machine first. Never run two ingestion workers for one database.
@@ -35,7 +68,7 @@ The Compose project name is now outacheck. Compose creates separate volumes unde
 
 ## Database and monitoring
 
-Compose uses PostgreSQL 17 with separate schema owner, reader and writer accounts. For Neon use separate least-privilege accounts provisioned in a dedicated database, grant the equivalent rights in infra/roles.sh and backend/migrations/versions, mount a distinct DATABASE_URL_FILE for each service and supply postgresql+psycopg connection strings with certificate verification. Enable narrowly scoped egress to the database for API and migrations, remove local database dependencies and use a direct connection for Alembic. Role grants in revision 0001 run only for the local role named owner. Apply explicit grants separately for other role names. Neon has not been exercised here.
+Compose uses PostgreSQL 17 with separate schema owner, reader and writer accounts. For Neon use separate least-privilege accounts provisioned in a dedicated database, grant the equivalent rights in infra/roles.sh and backend/migrations/versions, mount a distinct DATABASE_URL_FILE for each service and supply postgresql+psycopg connection strings with certificate verification. Enable narrowly scoped egress to the database for API and migrations, remove local database dependencies and use a direct connection for Alembic. Role grants in revision 0001 run only for the local role named owner. Apply explicit grants separately for other role names. Neon was exercised in the production deployment using a host-local Compose override. Initial migrations and health checks succeeded; this is not a comprehensive compatibility or restore test. The override is not part of this repository; retain it securely with the deployment configuration and review its outbound access before future releases.
 
 Monitor /api/health for database connectivity. Monitor /api/v1/status observation age per enabled provider and alert on null or expired readings and repeated poll_failed logs. Review history_interval_rejected counts with the provider before relying on incomplete comparisons. Check database size, CPU, memory, certificate renewals and backup age. Summary snapshots are retained for 90 days per successfully polling source. Resolved history imports are bounded to 366 days. Older incident records can remain in storage. Establish a retention and purge schedule consistent with each licence. Avoid raw payloads, IP addresses or query terms in logs.
 

@@ -2,6 +2,10 @@ import { Link } from "./shell";
 import { catalog } from "@/lib/data";
 import { pages, type Market, type Section } from "@/lib/routes";
 
+function SupportEmail() {
+  return <a href="mailto:support@outacheck.com">support@outacheck.com</a>;
+}
+
 function Sources({ market }: { market: "australia" | "global" }) {
   const feeds = catalog
     .filter((s) => s.market === market)
@@ -69,6 +73,12 @@ export function Information({
             here. Providers do not pay for placement.
           </p>
           <Link href="/methodology/">How we check services</Link>
+          <h2>Contact us</h2>
+          <p>
+            For help with outacheck or to report an error, email{" "}
+            <SupportEmail />. For help with your account or connection, contact
+            your provider.
+          </p>
         </>
       )}
       {section === "methodology" && (
@@ -205,6 +215,11 @@ export function Information({
             Infrastructure providers may process connection details. External
             websites have their own privacy practices.
           </p>
+          <h2>Privacy enquiries</h2>
+          <p>
+            Send privacy questions or requests to{" "}
+            <a href="mailto:privacy@outacheck.com">privacy@outacheck.com</a>.
+          </p>
         </>
       )}
       {section === "terms" && (
@@ -226,8 +241,7 @@ export function Information({
       {section === "security" && (
         <>
           <p>
-            Report a suspected vulnerability privately to{" "}
-            <a href="mailto:security@outacheck.com">security@outacheck.com</a>.
+            Report a suspected vulnerability privately to <SupportEmail />.
             Include the affected page, time, impact and safe steps to reproduce
             the issue.
           </p>

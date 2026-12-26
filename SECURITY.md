@@ -1,6 +1,6 @@
 # Security and threat model
 
-Report privately using the security contact on the responsible disclosure page. Do not send credentials, bank details or personal information. Keep reports private until remediation. Configure and verify a monitored inbox before launch.
+Report suspected vulnerabilities privately to [support@outacheck.com](mailto:support@outacheck.com). Include the page, time, impact and safe steps to reproduce the issue. Do not send credentials, bank details or personal information. Keep reports private until remediation. Send privacy enquiries to [privacy@outacheck.com](mailto:privacy@outacheck.com).
 
 ## Trust boundaries and controls
 

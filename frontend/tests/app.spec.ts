@@ -428,6 +428,24 @@ test("footer links explain coverage and lead back to in-app evidence", async ({
   await audit(page);
 });
 
+test("support, disclosure and privacy links use the correct inboxes", async ({
+  page,
+}) => {
+  await respond(page);
+  for (const market of ["au", "global"]) {
+    for (const section of ["about", "security", "privacy"]) {
+      await page.goto(`/${market}/${section}/`);
+      const address =
+        section === "privacy"
+          ? "privacy@outacheck.com"
+          : "support@outacheck.com";
+      const link = page.locator('a[href^="mailto:"]');
+      await expect(link).toHaveText(address);
+      await expect(link).toHaveAttribute("href", "mailto:" + address);
+    }
+  }
+});
+
 test("all public routes and metadata", async ({ page }) => {
   test.setTimeout(90000);
   await respond(page);

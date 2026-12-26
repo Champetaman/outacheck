@@ -2,6 +2,8 @@
 
 [outacheck](https://outacheck.com) is an independent service status monitor. The [Australian directory](http://127.0.0.1:8080/au/services/) covers 24 provider feeds across banking and payments, telecommunications, government, retail, online services and entertainment. Every listing opens a local service page with its status, evidence, components and incident history. The [source guide](http://127.0.0.1:8080/au/methodology/) explains what each feed covers and how long checks remain valid.
 
+For help or to report a security issue privately, email [support@outacheck.com](mailto:support@outacheck.com). Send privacy enquiries to [privacy@outacheck.com](mailto:privacy@outacheck.com).
+
 ## Country routing
 
 The public address is `https://outacheck.com`. When the site receives a country from [Cloudflare IP Geolocation](https://developers.cloudflare.com/network/ip-geolocation/), Caddy sends visitors to a lowercase country path. For example, Australia uses `/au`, Colombia uses `/co`, New Zealand uses `/nz` and the United Kingdom uses `/gb`. The [country list](frontend/lib/routes.ts) covers all 249 ISO 3166-1 alpha-2 codes and XK for Kosovo. Missing or unrecognised locations open `/global`.
@@ -43,18 +45,20 @@ python scripts/smoke.py
 
 Visit [the local site](http://127.0.0.1:8080). Only Caddy binds host ports, both loopback. The default local request opens the global view. To simulate a Colombian visit, run `curl -I -H "CF-IPCountry: CO" http://127.0.0.1:8080/` and check for a 302 to `/co`. Stop it with `docker compose down`. Keep the database volume and secrets together.
 
-The catalogue has 14 Australian and 10 global feeds. Only Australian feeds contribute to the national overview and map. All feeds start disabled and show Unknown. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship. See [source review](DATA_SOURCES.md) before enabling sources. With permission, copy .env.example to .env, set ENABLED_SOURCES to a comma-separated list of approved slugs from [shared/catalog.json](shared/catalog.json), for example `ubank,tyro,azupay,abr,canva` and run `docker compose up -d --no-build --wait`. The worker checks each feed on startup. Review `docker compose logs worker`. A single run uses `docker compose run --rm --no-deps worker python -m server.worker --once` while the normal worker is stopped.
+The catalogue has 14 Australian and 10 global feeds. Only Australian feeds contribute to the national overview and map. Local checks leave `ENABLED_SOURCES` empty, so all feeds show Unknown. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship.
+
+The operator confirmed permission for the 14 Australian feeds on 26/12/2026. Follow the [server instructions](DEPLOYMENT.md#enable-the-australian-feeds) to enable them. The ten global feeds remain disabled pending separate permission. See the [source review](DATA_SOURCES.md) for scope and limitations.
 
 ## Development and checks
 
-Use Node 24.15 or later in the 24 series, pnpm 12.6.0 and uv 0.14.0 with CPython 3.14. Frontend dependency install scripts are disabled. Use the pinned pnpm version in frontend/package.json. Run these checks from the repository root with a reviewed Chromium build available to Playwright.
+Use Node 24.15 or later in the 24 series, pnpm 12.31.0 and uv 0.14.0 with CPython 3.14. Frontend dependency install scripts are disabled. Use the pinned pnpm version in frontend/package.json. Run these checks from the repository root with a reviewed Chromium build available to Playwright.
 
 ```sh
 cd backend
 uv sync --locked
 uv run --frozen ruff check server migrations ../scripts
 uv run --frozen ruff format --check server migrations ../scripts
-uv run --frozen mypy
+uv run --frozen python -m mypy
 uv run --frozen python -m pytest
 uv run --frozen python -m pip_audit
 cd ../frontend

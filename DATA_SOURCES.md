@@ -2,6 +2,8 @@
 
 Feed validation on 19/12/2026. Catalogue policy and selected candidates reviewed again on 20/12/2026. Only published machine endpoints are ingestion candidates. Public access establishes neither unrestricted reuse nor a guaranteed update interval.
 
+On 26/12/2026 the operator confirmed explicit permission for the 14 entries marked Australian feed below, from ubank through NowInfinity. This covers the listed product scopes only. The ten global feeds and excluded candidates have no approval recorded here. See the [server instructions](DEPLOYMENT.md#enable-the-australian-feeds) for the approved list and how to disable checks.
+
 | Source | Access and scope | Decision |
 | --- | --- | --- |
 | [ubank](https://status.ubank.com.au/api) | Public Statuspage v2, app, payments and banking | Australian feed, `ubank` |
@@ -36,7 +38,7 @@ Feed validation on 19/12/2026. Catalogue policy and selected candidates reviewed
 | [Transport Victoria](https://opendata.transport.vic.gov.au/dataset/gtfs-realtime) | CC BY 4.0, realtime GTFS-RT protocol buffers. KeyID required, 24 calls per minute per listed mode | Deferred, requires key and route mapping |
 | [Translink](https://translink.com.au/about-translink/open-data) | CC BY 4.0, GTFS-RT v2 protobuf, no authentication. Realtime, no fixed guarantee assumed | Deferred, needs alert and route attribution |
 
-All 24 JSON sources returned HTTP 200 for /api/v2/summary.json and /api/v2/incidents.json without credentials. Each publishes those routes in its /api reference. [Atlassian documents the public Status API](https://support.atlassian.com/statuspage/docs/what-are-the-different-apis-under-statuspage/). Updates are publisher-driven. The Statuspage robots policies reviewed restrict crawling of /api/ and /embed/. No crawling or HTML extraction. Automated use and downstream republication rights have not been established. Leave sources disabled until permission and terms including retention are confirmed for the intended use. Record approval per publisher and disable on revocation. The same caution applies to the other commercial sites, where reuse and refresh cadence remain unconfirmed.
+All 24 JSON sources returned HTTP 200 for /api/v2/summary.json and /api/v2/incidents.json without credentials. Each publishes those routes in its /api reference. [Atlassian documents the public Status API](https://support.atlassian.com/statuspage/docs/what-are-the-different-apis-under-statuspage/). Updates are publisher-driven. The Statuspage robots policies reviewed restrict crawling of /api/ and /embed/. No crawling or HTML extraction. Keep each publisher’s permission and any limits on polling, display and retention with the operator’s records. Disable a feed if permission is withdrawn.
 
 Summary component states are explicit. Scheduled work is separate. Incident history is a rolling sample of up to 50 recent reports per fetch. Reports can include advisories. No completeness, uptime or ranking is implied.
 
@@ -46,7 +48,7 @@ The directory has 24 service entries across six categories. These feeds cover 14
 
 A private one-off worker run on 19/12/2026 fetched both documented resources for each of the 24 configured page identities. All 48 requests succeeded through the restricted transport. PostgreSQL and the read-only API returned 385 leaf components, 62 current or scheduled notices and 452 resolved reports in the history window. Counts are a validation sample, not a claim about current availability. ABRS online and Shopify had no qualifying resolved reports in this sample. The worker excluded seven reversed intervals from the histories of Xero (2), GitHub (2), Lightspeed (2) and Dropbox (1). It kept valid records and did not infer a replacement time.
 
-Before enabling regular checks, review the terms for the exact publisher, host and data. For example, the [ABR copyright page](https://www.abr.gov.au/general-information/copyright) covers use of its website material. We have not established that its licence extends to this hosted status feed. Neither a reachable endpoint nor an API reference is treated as permission to publish or retain data. The [ATO’s guide to the agents dashboard](https://www.ato.gov.au/Tax-professionals/Digital-services/In-detail/Using-the-Online-services-for-agents-dashboard/) illustrates the product-specific scope.
+Review the terms for the exact publisher, host and data when adding or changing a feed. For example, the [ABR copyright page](https://www.abr.gov.au/general-information/copyright) covers use of its website material. The approval recorded above comes from the operator’s confirmation. Neither a reachable endpoint nor an API reference is treated as permission to publish or retain data. The [ATO’s guide to the agents dashboard](https://www.ato.gov.au/Tax-professionals/Digital-services/In-detail/Using-the-Online-services-for-agents-dashboard/) illustrates the product-specific scope.
 
 ## Excluded candidates
 

@@ -43,7 +43,7 @@
 - [x] Verify the release build with the local PostgreSQL stack and Caddy. Simulate all 250 country headers, check all explicit country homes and verify 54 canonical pages, internal links and script hashes. Check 100 layout combinations from 320 to 1440 px and inspect representative light and dark screenshots.
 - [x] Run both dependency audits, formatting, lint, type checks, 48 Python tests, nine frontend unit tests, SQLite migration round trip, PostgreSQL schema comparison and the local smoke script.
 - [x] Pass all 17 Playwright scenarios. Verify that all 426 unused two-letter combinations fall back when supplied as a location and return 404 as explicit paths. Check that the read-only method restriction runs before redirects and proxying.
-- [ ] Verify public DNS, Cloudflare IP Geolocation, cache behaviour and real visitor routing after launch approval. Only local requests with simulated country headers have been tested. The optional full Lighthouse suite and release image scans were not repeated for this change.
+- [ ] Verify public DNS, Cloudflare IP Geolocation, cache behaviour and real visitor routing after launch approval. Local requests with simulated country headers were tested. Cloudflare IP Geolocation is enabled, and one live root request redirected to /au; multi-country routing and cache behaviour remain unverified. The optional full Lighthouse suite and release image scans were not repeated for this change.
 
 ## Footer credit on 22/12/2026
 
@@ -51,9 +51,19 @@
 - [x] Check both links on all 54 exported pages. Test clicks on /au, /co and /global/about/ with the external request intercepted locally. Review the footer at 320, 390 and 1440 px in both themes.
 - [x] Pass formatting, lint, type checks, both dependency audits, 48 backend tests, nine frontend unit tests, 17 browser scenarios, the release build, PostgreSQL schema comparison and local smoke checks. The optional Lighthouse suite was not repeated.
 
-## Before public launch
+## Australian feeds, contacts and dependencies on 26/12/2026
 
-- [ ] Confirm each publisher’s automation, reuse and retention permissions
-- [ ] Verify domain, security inbox, TLS, backups, alerting and release workflow on intended infrastructure
+- [x] Record the operator’s confirmation for the 14 Australian feeds. Check that the [server setting](DEPLOYMENT.md#enable-the-australian-feeds) matches the Australian catalogue and reaches both the worker and API in Compose. Leave local polling disabled.
+- [x] Verify the public site redirects to /au over HTTPS and the API reports ready. All 24 feeds were disabled at the time of the check. No server changes were made.
+- [x] Use support@outacheck.com for help and security reports and privacy@outacheck.com for privacy enquiries.
+- [x] Refresh the frontend and backend lockfiles and pin pnpm 12.31.0. Both dependency audits passed. Keep @types/node 24.19.5 for Node 24 and TypeScript 6.0.3 because typescript-eslint 8.77.0 requires TypeScript below 6.1.
+- [x] Pass formatting, lint, type checks, the SQLite migration round trip, 48 Python tests, nine frontend unit tests and 18 browser scenarios. Run mypy through Python because its Windows launcher failed to resolve the script path.
+- [x] Build the frontend and verify the script hashes and two email addresses across 54 exported pages. Review About, Privacy policy and Responsible disclosure at 320 and 1440 px in light and dark themes.
+- [x] Build all three Docker images, compare the PostgreSQL schema and pass the local smoke checks. Verify the six contact pages through Caddy and run the documented Compose update with polling disabled. Lighthouse and image scans were not repeated.
+- [ ] Enable the Australian feeds on the server. Verify fresh observations, successful history imports and disabled global feeds. Publish the updated images separately and verify the public contact links and inbox delivery.
+
+## Remaining operational checks
+
+- [ ] Confirm automation, reuse and retention permissions before enabling any global feeds.
+- [ ] Verify backups, alerting and the release workflow on the intended infrastructure.
 - [ ] Review privacy, terms, accessibility and ASVS controls independently
-- [ ] Obtain launch approval
