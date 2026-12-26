@@ -2,7 +2,7 @@
 
 Feed validation on 19/12/2026. Catalogue policy and selected candidates reviewed again on 20/12/2026. Only published machine endpoints are ingestion candidates. Public access establishes neither unrestricted reuse nor a guaranteed update interval.
 
-On 26/12/2026 the operator confirmed explicit permission for the 14 entries marked Australian feed below, from ubank through NowInfinity. This covers the listed product scopes only. The ten global feeds and excluded candidates have no approval recorded here. See the [server instructions](DEPLOYMENT.md#enable-the-australian-feeds) for the approved list and how to disable checks.
+On 26/12/2026 the operator confirmed permission for the original 14 Australian feeds, then the ten global feeds and the nine additional candidates reviewed below, covering automated checks, display and retention. Eight of the nine were added. The approved catalogue has 22 Australian and ten global feeds. Approval is limited to the reviewed product scopes. See the [server instructions](DEPLOYMENT.md#enable-all-approved-feeds) for selection and rollback.
 
 | Source | Access and scope | Decision |
 | --- | --- | --- |
@@ -20,6 +20,14 @@ On 26/12/2026 the operator confirmed explicit permission for the 14 entries mark
 | [ATO tax agents](https://osfa.status.ato.gov.au/api) | Australian Taxation Office online services for agents | Australian feed, `ato-agents` |
 | [ATO superannuation](https://sses.status.ato.gov.au/api) | Australian Taxation Office services for super funds | Australian feed, `ato-super` |
 | [NowInfinity](https://status.nowinfinity.com.au/api) | Australian business compliance software | Australian feed, `nowinfinity` |
+| [Zepto Payments AU](https://status.zeptopayments.com/api) | NPP, PayID, PayTo, direct entry and some New Zealand components | Australian feed, `zepto` |
+| [Qvalent](https://qvalent.statuspage.io/api) | Westpac business payments, including PayWay, QuickStream, QuickSuper, PaymentsPlus, iLink, BankRec and a test environment | Australian feed, `qvalent` |
+| [Telair](https://status.telair.com.au/api) | Australian internet and voice services with separate data components for all eight states and territories | Australian feed, `telair` |
+| [FireNet](https://status.firenet.com.au/api) | Business networks, voice and hosting | Australian feed, `firenet` |
+| [Lightning IP](https://lightningip.statuspage.io/api) | Home and business NBN, voice and business systems | Australian feed, `lightning-ip` |
+| [Hey You](https://status.heyyou.com.au/api) | Customer and venue ordering and supporting infrastructure | Australian feed, `hey-you` |
+| [TurnPoint](https://status.turnpointcare.com.au/api) | Care software, payments and portal | Australian feed, `turnpoint` |
+| [MediRecords](https://status.medirecords.com/api) | Australian clinical software, prescribing and claiming integrations | Australian feed, `medirecords` |
 | [Wise](https://status.wise.com/api) | Global money transfer services | Global feed, `wise` |
 | [Airwallex](https://status.airwallex.com/api) | Global business payments | Global feed, `airwallex` |
 | [Canva](https://www.canvastatus.com/api) | Global design platform | Global feed, `canva` |
@@ -38,13 +46,31 @@ On 26/12/2026 the operator confirmed explicit permission for the 14 entries mark
 | [Transport Victoria](https://opendata.transport.vic.gov.au/dataset/gtfs-realtime) | CC BY 4.0, realtime GTFS-RT protocol buffers. KeyID required, 24 calls per minute per listed mode | Deferred, requires key and route mapping |
 | [Translink](https://translink.com.au/about-translink/open-data) | CC BY 4.0, GTFS-RT v2 protobuf, no authentication. Realtime, no fixed guarantee assumed | Deferred, needs alert and route attribution |
 
-All 24 JSON sources returned HTTP 200 for /api/v2/summary.json and /api/v2/incidents.json without credentials. Each publishes those routes in its /api reference. [Atlassian documents the public Status API](https://support.atlassian.com/statuspage/docs/what-are-the-different-apis-under-statuspage/). Updates are publisher-driven. The Statuspage robots policies reviewed restrict crawling of /api/ and /embed/. No crawling or HTML extraction. Keep each publisher’s permission and any limits on polling, display and retention with the operator’s records. Disable a feed if permission is withdrawn.
+All 32 catalogue sources returned HTTP 200 for /api/v2/summary.json and /api/v2/incidents.json without credentials during their respective reviews. [Atlassian documents the public Status API](https://support.atlassian.com/statuspage/docs/what-are-the-different-apis-under-statuspage/). Updates are publisher-driven. The Statuspage robots policies reviewed restrict crawling of /api/ and /embed/. No crawling or HTML extraction. Keep each publisher’s permission and any limits on polling, display and retention with the operator’s records. Disable a feed if permission is withdrawn.
 
 Summary component states are explicit. Scheduled work is separate. Incident history is a rolling sample of up to 50 recent reports per fetch. Reports can include advisories. No completeness, uptime or ranking is implied.
 
+## Review on 26/12/2026
+
+Each new feed publishes Statuspage v2 JSON. All eight pinned summaries and incident histories passed the restricted transport and parser checks. Freshness uses the response date, cache age and local validity window below. There is no assumed publication schedule. The operator keeps the approval records. No sampled payloads ship.
+
+[PayWay support](https://www.payway.com.au/docs/support/) refers to Qvalent. The [Qvalent page](https://qvalent.statuspage.io/) reports both PayWay General and PayTo Billers. The separate [PayWay page](https://payway.statuspage.io/) has different components, no qualifying recent history and no verified Australian publisher attribution. We excluded that page. Searches use the two PayWay components on Qvalent, with one provider, one incident history and one national count. Two reversed Qvalent history intervals were rejected without affecting the summary.
+
+The following limits apply to popular services reviewed on 26/12/2026.
+
+| Industry | Evidence and decision |
+| --- | --- |
+| Banking | [CommBank Open Banking](https://docs.commbank.com.au/open-banking/status-and-outages/get-status/) provides API status only. It needs a separate adapter and rights review. It cannot establish app, NetBank or card status. |
+| Telecommunications | The [Telstra Outage API](https://www.telstra.com.au/business-enterprise/products/mobility-solutions/messaging-and-apis/outage-api) is an enterprise product. Access and reuse have not been confirmed. [Dodo](https://systemstatus.dodo.com/) and [Vodafone](https://www.vodafone.com.au/network/status) publish web checkers. No approved machine feed was established. |
+| Health and government | Tyro covers Medicare Easyclaim. MediRecords covers its Medicare claiming and My Health Record connections. These do not establish [Medicare account](https://www.servicesaustralia.gov.au/medicare) status. [ASIC](https://www.asic.gov.au/) publishes notices. No approved current ASIC status feed was found. |
+| Technology | Pinch reports its MYOB integration, Sentrian its Microsoft Office 365 connection, Lightning IP its Cloudflare DNS and Discord its Cloudflare dependency. Each remains a component under its reporting service. [MYOB](https://status.myob.com/) did not provide the expected summary at the Statuspage path. [Cloudflare](https://www.cloudflarestatus.com/) did not pass the current parser. Independent feeds need separate approval. |
+| Oil and mining | [Woodside maintenance](https://www.woodside.com/what-we-do/working-openly/facility-maintenance-information), [BHP updates](https://www.bhp.com/news/media-centre/releases/2021/05/olympic-dam-production-update) and [Rio Tinto results](https://www.riotinto.com/news/releases/2026/rio-tinto-releases-first-quarter-2026-production-results) cannot establish current availability. No approved live feed with explicit facility states was identified. |
+
+Brand artwork uses local path data from [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/16.0.0/icons) for Shopify, Wise, Cloudflare, GitHub, Dropbox, Discord, Jira, Xero and MYOB. See its [licence and trademark disclaimer](https://github.com/simple-icons/simple-icons/blob/16.0.0/DISCLAIMER.md). Names and marks identify their owners. Other entries use local marks or initials. No remote image or executable SVG is loaded.
+
 ## Validation results
 
-The directory has 24 service entries across six categories. These feeds cover 14 Australian services and 10 global services. These are product dashboards. For example, three ATO dashboards cover business users, tax agents and super funds separately. None represents every ATO service or myGov. Global reports, including those from Australian-founded companies, can reflect problems overseas. They never contribute to national counts or state mentions. Australian services can include international routes. A component outage does not establish an outage throughout Australia.
+The directory has 32 product dashboards across seven industries. Three ATO dashboards cover business users, tax agents and super funds separately. None represents every ATO service or myGov. Global reports, including those from Australian-founded companies, can reflect problems overseas. They never contribute to national counts or state mentions. Australian services can include international routes. A component outage does not establish an outage throughout Australia.
 
 A private one-off worker run on 19/12/2026 fetched both documented resources for each of the 24 configured page identities. All 48 requests succeeded through the restricted transport. PostgreSQL and the read-only API returned 385 leaf components, 62 current or scheduled notices and 452 resolved reports in the history window. Counts are a validation sample, not a claim about current availability. ABRS online and Shopify had no qualifying resolved reports in this sample. The worker excluded seven reversed intervals from the histories of Xero (2), GitHub (2), Lightspeed (2) and Dropbox (1). It kept valid records and did not infer a replacement time.
 
@@ -71,7 +97,7 @@ The Confluence incident feed exceeded the worker's size limit in the earlier rev
 
 ## Polling and mapping
 
-The six banking and payment feeds default to 180 seconds with 600-second validity. Other feeds default to 300 seconds with 900-second validity. Each active adapter checks recent incident history hourly. The operator can adjust each POLL_ variable from 120 seconds through half its validity window. These are local policies. An unchanged provider publication timestamp can be legitimate. We require a recent HTTPS response date and limit its reported cache age, independently of the publisher's last content change. Every provider uses an independent, identity-bound instance of the same Statuspage parser.
+The eight banking and payment feeds default to 180 seconds with 600-second validity. Other feeds default to 300 seconds with 900-second validity. Each active adapter checks recent incident history hourly. The operator can adjust each POLL_ variable from 120 seconds through half its validity window. These are local policies. An unchanged provider publication timestamp can be legitimate. We require a recent HTTPS response date and limit its reported cache age, independently of the publisher's last content change. Every provider uses an independent, identity-bound instance of the same Statuspage parser.
 
 Partial and major outages map to Service Outage. Explicit degraded performance follows, then current maintenance. All leaf components must explicitly report operational, with no open incident and a clear aggregate indicator, for Operational. Unrecognised or conflicting positive signals result in Unknown. No automatic resolution on disappearance. An explicit resolution in history is required. Invalid current responses cannot refresh evidence. Out-of-window records are skipped. In-window resolved records with reversed times are skipped and counted in a sanitised history_interval_rejected log. The batch fails if these are the only eligible records. Invalid page identity, duplicate incident IDs or invalid schema fail the whole batch. No current adapter extracts restoration forecasts, suggested alternatives or exact outage intervals from unstructured prose.
 
@@ -83,4 +109,6 @@ Country paths follow [ISO 3166-1 alpha-2](https://www.iso.org/iso-3166-country-c
 
 The bundled index contains 18,559 postcode, place and state entries from [GeoNames AU.zip](https://download.geonames.org/export/zip/), downloaded 19/12/2026 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Coordinates and administrative detail were removed. The main Australian state and territory boundaries are projected and simplified from the [Natural Earth 1:50m admin-1 dataset](https://www.naturalearthdata.com/about/terms-of-use/) in the public domain. Outer territories and fine islands have limited coverage.
 
-To refresh, save AU.zip and the corresponding Natural Earth ne_50m_admin_1_states_provinces.geojson as .local/AU.zip and .local/states.json respectively. Run `python scripts/geography.py` and `pnpm --dir frontend run format` from the root, review the deltas and update attribution dates in the methodology and here. State labels identify literal abbreviations in incident titles. A mention can be ambiguous. Locality selection filters these mentions at state level. It excludes global feeds. Australian feed status remains at the provider’s published scope.
+To refresh, save AU.zip and the corresponding Natural Earth ne_50m_admin_1_states_provinces.geojson as .local/AU.zip and .local/states.json respectively. Run `python scripts/geography.py` and `pnpm --dir frontend run format` from the root, review the deltas and update attribution dates in the methodology and here.
+
+State abbreviations in Australian notice titles are retained as mentions. The browser also matches state and capital names, and a selected locality can match a notice title. City and postcode selections include wider state evidence. A mention can be ambiguous. The map uses only fresh Australian feeds. Telair data group and component prefixes must agree. Lightning IP’s NSW voice server has a specific label. An active incident can use the state of a linked component. Maintenance must be in progress or verifying. Precedence is outage, degradation, maintenance, uncertainty and then explicit operational status. No evidence is grey. A green region covers only matched regional components.

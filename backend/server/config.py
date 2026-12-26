@@ -35,6 +35,8 @@ class Source(BaseModel):
 
 def load_catalogue(raw: bytes) -> dict[str, Source]:
     sources = TypeAdapter(list[Source]).validate_json(raw)
+    if any(s.slug == "all" for s in sources):
+        raise ValueError("Reserved catalogue slug")
     for key in ("slug", "host", "page"):
         if len({getattr(s, key) for s in sources}) != len(sources):
             raise ValueError("Duplicate catalogue " + key)
@@ -47,7 +49,10 @@ SOURCES = load_catalogue(
 
 
 def enabled() -> set[str]:
-    slugs = set(filter(None, os.getenv("ENABLED_SOURCES", "").split(",")))
+    value = os.getenv("ENABLED_SOURCES", "").strip()
+    if value == "all":
+        return set(SOURCES)
+    slugs = {slug.strip() for slug in value.split(",") if slug.strip()}
     if not slugs <= SOURCES.keys():
         raise ValueError("Unrecognised source")
     return slugs

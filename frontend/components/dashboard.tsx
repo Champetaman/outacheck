@@ -24,6 +24,8 @@ import {
   History,
   Radio,
   SlidersHorizontal,
+  HeartPulse,
+  ArrowDownWideNarrow,
   X,
   ArrowLeft,
 } from "lucide-react";
@@ -36,7 +38,6 @@ import {
   lookup,
   regionalText,
   matchService,
-  matchesRegion,
   stamp,
   statuses,
   states,
@@ -47,6 +48,17 @@ import {
 import { pages, type Section } from "@/lib/routes";
 import boundaries from "@/map.json";
 import { Link, countryName, useMonitor } from "./shell";
+import { Mark } from "./mark";
+import {
+  cities,
+  connections,
+  here,
+  isLocal,
+  matchedConnection,
+  regionalReading,
+  resultStatus,
+  severity,
+} from "@/lib/coverage";
 import { Skyline } from "./skyline";
 import { Button } from "./ui/button";
 
@@ -55,16 +67,12 @@ const href = (s: Service) => "/services/" + s.slug + "/";
 const source = (s: Service) => "https://" + s.host;
 const icons = [CheckCircle2, TriangleAlert, CircleX, Wrench, CircleHelp];
 const labels = ["Operational", "Degraded", "Outage", "Maintenance", "Unknown"];
-const monograms: Record<string, string> = {
-  ubank: "u",
-  tyro: "ty",
-  "optus-sms": "O",
-  "next-telecom": "N",
-  canva: "C",
-  xero: "x",
-  "ato-business": "ATO",
-  "ato-agents": "ATO",
-  "ato-super": "ATO",
+const orders: Record<string, string> = {
+  priority: "Featured",
+  industry: "By industry",
+  name: "Name A–Z",
+  status: "Disruptions first",
+  recent: "Last checked",
 };
 const categoryIcons: Record<string, typeof Radio> = {
   "Banking and Payments": Landmark,
@@ -72,19 +80,8 @@ const categoryIcons: Record<string, typeof Radio> = {
   "Government Services": Building2,
   "Supermarkets and Retail": ShoppingBag,
   Entertainment: Play,
+  "Health and Care": HeartPulse,
 };
-function Mark({ s }: { s: Service }) {
-  const key = s.slug;
-  const Icon = categoryIcons[s.category] ?? Globe;
-  return (
-    <span
-      className={"mark " + (monograms[key] ? key : "generic")}
-      aria-hidden="true"
-    >
-      {monograms[key] ?? <Icon size={19} />}
-    </span>
-  );
-}
 function Badge({ status }: { status: Status }) {
   const i = statuses.indexOf(status);
   return (
@@ -278,14 +275,26 @@ function SearchBox({
               );
             })
             .slice(0, 8)
-            .map((s) => (
-              <Link key={s.slug} href={href(s)}>
-                <Mark s={s} />
-                {s.name}
-                {s.market === "global" && <small>Global</small>}
-                <ChevronRight size={16} />
-              </Link>
-            ))}
+            .map((s) => {
+              const connection = matchedConnection(s, search);
+              return (
+                <Link
+                  key={s.slug}
+                  href={href(s) + (connection ? "#" + connection.key : "")}
+                >
+                  <Mark
+                    slug={connection?.key ?? s.slug}
+                    name={connection?.label ?? s.name}
+                  />
+                  <span>
+                    {connection?.label ?? s.name}
+                    {connection && <small>Via {s.name}</small>}
+                  </span>
+                  {s.market === "global" && <small>Global</small>}
+                  <ChevronRight size={16} />
+                </Link>
+              );
+            })}
           {placesFound.map((p) => (
             <button
               type="button"
@@ -333,49 +342,85 @@ function Directory({
   services,
   page,
   setPage,
-  category,
-  setCategory,
   reset,
   home,
+  order,
+  query,
+  region,
 }: {
   services: Service[];
   page: number;
   setPage: (v: number) => void;
-  category: string;
-  setCategory: (s: string) => void;
   reset: () => void;
   home: boolean;
+  order: string;
+  query: string;
+  region: State | "";
 }) {
-  const { zone, services: all } = useMonitor();
-  const categories = [...new Set(all.map((s) => s.category))].sort();
+  const { zone } = useMonitor();
   const perPage = 6;
-  const rows = [...services].sort(
-    (a, b) =>
-      (home ? rank(a) - rank(b) : 0) || a.name.localeCompare(b.name, "en-AU"),
-  );
+  const rows = services.toSorted((a, b) => {
+    let diff = 0;
+    if (order === "priority") diff = rank(a) - rank(b);
+    if (order === "status")
+      diff =
+        severity.indexOf(resultStatus(a, query)) -
+        severity.indexOf(resultStatus(b, query));
+    if (order === "recent")
+      diff =
+        (Date.parse(b.observed ?? "") || 0) -
+        (Date.parse(a.observed ?? "") || 0);
+    if (order === "industry")
+      diff = a.category.localeCompare(b.category, "en-AU");
+    return diff || a.name.localeCompare(b.name, "en-AU");
+  });
   const pages = Math.ceil(rows.length / perPage);
   const current = Math.max(0, Math.min(page, pages - 1));
   const start = home ? current * perPage : 0;
   const visible = home ? rows.slice(start, start + perPage) : rows;
+  function row(s: Service) {
+    const connection = matchedConnection(s, query);
+    return (
+      <Link
+        key={s.slug}
+        href={href(s) + (connection ? "#" + connection.key : "")}
+        className="provider"
+      >
+        <div className="entity">
+          <Mark
+            slug={connection?.key ?? s.slug}
+            name={connection?.label ?? s.name}
+          />
+          <div>
+            <strong>{connection?.label ?? s.name}</strong>
+            <small>
+              {connection ? (
+                "Via " + s.name
+              ) : order === "industry" ? (
+                <span className="service-scope">{s.scope}</span>
+              ) : (
+                <span className="category-name">{s.category}</span>
+              )}
+              {s.market === "global" && <span className="scope">Global</span>}
+            </small>
+          </div>
+        </div>
+        <Badge status={resultStatus(s, query)} />
+        <span className="verified" title={stamp(s.observed, zone)}>
+          {stamp(s.observed, zone, s.evidence !== "Last check has expired")}
+        </span>
+        <ChevronRight size={17} />
+      </Link>
+    );
+  }
+  const grouped = order === "industry" && !home;
   return (
     <section className="directory">
       <div className="heading">
         <h2>Service directory</h2>
-        <label className="filter">
-          <SlidersHorizontal size={15} />
-          <span>{category || "All categories"}</span>
-          <ChevronDown size={14} />
-          <select
-            aria-label="Service category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
+        <span className="result-total" aria-live="polite">
+          {rows.length} {rows.length === 1 ? "service" : "services"}
+        </span>
       </div>
       <div className="panel">
         <div className="provider head">
@@ -383,30 +428,30 @@ function Directory({
           <span>Status</span>
           <span>Last verified</span>
         </div>
-        {visible.map((s) => (
-          <Link key={s.slug} href={href(s)} className="provider">
-            <div className="entity">
-              <Mark s={s} />
-              <div>
-                <strong>{s.name}</strong>
-                <small>
-                  <span className="category-name">{s.category}</span>
-                  {s.market === "global" && (
-                    <span className="scope">Global</span>
-                  )}
-                </small>
-              </div>
-            </div>
-            <Badge status={s.status} />
-            <span className="verified" title={stamp(s.observed, zone)}>
-              {stamp(s.observed, zone, s.evidence !== "Last check has expired")}
-            </span>
-            <ChevronRight size={17} />
-          </Link>
-        ))}
+        {grouped
+          ? [...new Set(rows.map((s) => s.category))].map((category) => {
+              const group = rows.filter((s) => s.category === category);
+              const Icon = categoryIcons[category] ?? Globe;
+              return (
+                <details className="industry" key={category} open>
+                  <summary>
+                    <Icon size={17} aria-hidden="true" />
+                    <h3>{category}</h3>
+                    <span>{group.length}</span>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                  {group.map(row)}
+                </details>
+              );
+            })
+          : visible.map(row)}
         {!rows.length && (
           <div className="empty">
-            No services match these filters.{" "}
+            {region
+              ? "No matching service has a current component or notice for " +
+                region +
+                ". "
+              : "No services match these filters. "}
             <button className="link" onClick={reset}>
               Clear filters
             </button>
@@ -437,7 +482,9 @@ function Directory({
             </div>
           ) : (
             <span>
-              {rows.length} {rows.length === 1 ? "service" : "services"}
+              {grouped
+                ? "Select an industry to fold its list."
+                : "End of results"}
             </span>
           )}
           <Link href={home ? "/services/" : "/methodology/"}>
@@ -454,85 +501,139 @@ const positions: Record<State, number[]> = {
   WA: [79, 141],
   QLD: [261, 114],
   SA: [178, 166],
-  NSW: [282, 189],
-  VIC: [261, 235],
-  ACT: [329, 219],
-  TAS: [281, 284],
+  NSW: [281, 194],
+  VIC: [259, 238],
+  ACT: [334, 219],
+  TAS: [279, 285],
 };
 function RegionPicker({
   region,
   select,
+  place,
+  pick,
 }: {
   region: State | "";
   select: (s: State | "") => void;
+  place: Place | null;
+  pick: (p: Place) => void;
 }) {
+  const value = place ? place.name + "|" + place.region : region;
   return (
     <label className="filter">
       <MapPin size={15} />
-      <span>{region || "Australia"}</span>
+      <span>
+        {place
+          ? place.name + ", " + place.region
+          : region
+            ? states[region]
+            : "All cities and states"}
+      </span>
       <ChevronDown size={14} />
       <select
-        aria-label="Filter by state or territory"
-        value={region}
-        onChange={(e) => select(e.target.value as State | "")}
+        aria-label="Filter by state or territory, city or suburb"
+        value={value}
+        onChange={(e) => {
+          const city = cities.find(
+            ([name, r]) => name + "|" + r === e.target.value,
+          );
+          if (city) pick({ name: city[0], region: city[1], code: city[2] });
+          else select(e.target.value as State | "");
+        }}
       >
-        <option value="">Australia</option>
-        {regions.map((r) => (
-          <option key={r} value={r}>
-            {states[r]}
-          </option>
-        ))}
+        <option value="">All cities and states</option>
+        <optgroup label="Capital cities">
+          {cities.map(([name, r]) => (
+            <option key={name} value={name + "|" + r}>
+              {name}, {r}
+            </option>
+          ))}
+        </optgroup>
+        {place &&
+          !cities.some(
+            ([name, r]) => name === place.name && r === place.region,
+          ) && (
+            <option value={value}>
+              {place.name}, {place.region}
+            </option>
+          )}
+        <optgroup label="States and territories">
+          {regions
+            .toSorted((a, b) => states[a].localeCompare(states[b], "en-AU"))
+            .map((r) => (
+              <option key={r} value={r}>
+                {states[r]}
+              </option>
+            ))}
+        </optgroup>
       </select>
     </label>
   );
 }
+
 function OutageMap({
-  active,
+  services,
   region,
   select,
 }: {
-  active: Entry[];
+  services: Service[];
   region: State | "";
   select: (s: State | "") => void;
 }) {
-  const { services } = useMonitor();
-  const available = services.some(
-    (s) =>
-      s.market === "australia" &&
-      s.observed &&
-      s.evidence !== "Last check has expired",
-  );
-  const count = (r: State | "") =>
-    active.filter(({ e }) => matchesRegion(e, r)).length;
+  const [chosen, choose] = useState("");
+  const options = services
+    .filter((s) => s.market === "australia")
+    .sort((a, b) => a.name.localeCompare(b.name, "en-AU"));
+  const provider = options.find((s) => s.slug === chosen);
+  const selected = provider ? [provider] : options;
+  const readings = regions.map((r) => ({ r, ...regionalReading(selected, r) }));
+  const count = readings.filter((d) => d.hasEvidence).length;
+  const area = readings.find((d) => d.r === region);
   return (
     <section className="map">
       <div className="heading">
         <h2>Outage map</h2>
-        <RegionPicker region={region} select={select} />
+        <label className="filter">
+          <span>{provider?.name ?? "All matches"}</span>
+          <ChevronDown size={14} />
+          <select
+            aria-label="Map service"
+            value={provider?.slug ?? ""}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">All matching Australian services</option>
+            {options.map((s) => (
+              <option key={s.slug} value={s.slug}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <div className="panel">
         <svg
           viewBox="-35 -4 418 318"
           role="group"
-          aria-label="Open incident reports by state and territory"
+          aria-label="Regional status by state and territory"
         >
-          {regions.map((r) => {
+          {readings.map(({ r, status, reports, hasEvidence }) => {
             const [x, y] = positions[r];
-            const n = count(r);
             const toggle = () => select(region === r ? "" : r);
+            const description =
+              states[r] + ": " + (hasEvidence ? status : "No regional data");
+            const i = statuses.indexOf(status);
+            const Icon = icons[i];
             return (
               <g
                 key={r}
-                className={n ? "has-event" : ""}
+                className={"state" + i}
                 tabIndex={0}
                 role="button"
                 aria-label={
                   r +
                   " " +
-                  (available
-                    ? n + (n === 1 ? " report, " : " reports, ")
-                    : "no current data, ") +
-                  states[r]
+                  reports +
+                  (reports === 1 ? " report, " : " reports, ") +
+                  description
                 }
                 aria-pressed={region === r}
                 onClick={toggle}
@@ -543,59 +644,70 @@ function OutageMap({
                   }
                 }}
               >
+                <title>{description}</title>
                 <path d={boundaries[r]} />
                 {r === "ACT" && (
                   <line
                     x1="297"
                     y1="213"
-                    x2="314"
+                    x2="312"
                     y2="217"
                     stroke="currentColor"
                   />
                 )}
                 <rect
                   x={x - 19}
-                  y={y - 16}
+                  y={y - 22}
                   width="38"
-                  height="32"
+                  height="38"
                   fill="transparent"
                 />
-                <text aria-hidden="true" x={x} y={y + 4}>
-                  {r}{" "}
+                <text aria-hidden="true" x={x} y={y + 5}>
+                  {r}
                 </text>
-                {n > 0 && (
-                  <>
-                    <circle cx={x} cy={y - 16} r="10" />
-                    <text
-                      aria-hidden="true"
-                      className="quantity"
-                      x={x}
-                      y={y - 12}
-                    >
-                      {n}
-                    </text>
-                  </>
+                {hasEvidence && (
+                  <Icon
+                    x={
+                      r === "TAS" || r === "VIC" || r === "NSW" ? x - 37 : x - 9
+                    }
+                    y={
+                      r === "TAS" || r === "VIC" || r === "NSW" ? y - 9 : y - 26
+                    }
+                    size={18}
+                    strokeWidth={2.5}
+                    color="var(--tone)"
+                    aria-hidden="true"
+                  />
                 )}
               </g>
             );
           })}
         </svg>
+        <ul className="legend" aria-label="Map key">
+          {labels.map((label, i) => (
+            <li key={label} className={"state" + i}>
+              <i />
+              {label}
+            </li>
+          ))}
+        </ul>
         <div className="bottom">
           <span>
-            <i />
-            {available ? (
-              <>
-                {count(region)} open{" "}
-                {count(region) === 1 ? "report" : "reports"}
-                {region ? " in " + region : ""}
-              </>
-            ) : (
-              "No current data"
-            )}
+            {area
+              ? area.r +
+                " · " +
+                (area.hasEvidence ? area.status : "No regional data")
+              : count
+                ? count + " of 8 regions reporting"
+                : "No current data"}
           </span>
           <Link href="/methodology/#locations">Map coverage</Link>
         </div>
       </div>
+      <p className="coverage">
+        Only regional components and current notices count. Grey means unknown
+        or no local evidence.
+      </p>
     </section>
   );
 }
@@ -813,25 +925,37 @@ export function Dashboard({ section }: { section?: Section }) {
   const [page, setPage] = useState(0);
   const home = !section,
     directory = home || section === "services";
+  const [scope, setScope] = useState("");
+  const [order, setOrder] = useState(home ? "priority" : "industry");
   const select = (r: State | "") => {
     setPlace(null);
     setPage(0);
     setRegion(r);
+    if (r && scope === "global") setScope("");
   };
+  function pick(p: Place) {
+    select(p.region);
+    setPlace(p);
+  }
   const clear = () => {
     select("");
     setStatus("");
     setQuery("");
     setCategory("");
+    setScope("");
+    setOrder(home ? "priority" : "industry");
   };
   const relevant = services.filter(
     (s) =>
       (!category || s.category === category) &&
+      (!scope || s.market === scope) &&
       (!status ||
-        ((!australian || s.market === "australia") && s.status === status)) &&
-      (!region || s.market === "australia"),
+        ((!australian || s.market === "australia") &&
+          resultStatus(s, query) === status)),
   );
-  const matches = relevant.filter((s) => matchService(s, query));
+  const matches = relevant.filter(
+    (s) => matchService(s, query) || matchedConnection(s, query),
+  );
   const entries = (key: "events" | "history") =>
     relevant.flatMap((s) =>
       s[key]
@@ -843,12 +967,15 @@ export function Dashboard({ section }: { section?: Section }) {
         .map((e) => ({ s, e })),
     );
   const active = entries("events").filter(({ e }) => e.kind === "incident");
-  const local = ({ e }: Entry) => matchesRegion(e, region);
+  const local = ({ e, s }: Entry) => here(e, s, region, place?.name);
   const history = entries("history").filter(local);
   const planned = entries("events")
     .filter(({ e }) => e.kind === "maintenance")
     .filter(local);
   const activeHere = active.filter(local);
+  const localServices = matches.filter(
+    (s) => !region || isLocal(s, region, place?.name),
+  );
   return (
     <>
       <div className={home ? "hero" : "intro"}>
@@ -876,20 +1003,25 @@ export function Dashboard({ section }: { section?: Section }) {
             change={(v) => {
               setQuery(v);
               setStatus("");
-              select("");
             }}
             pick={(p) => {
               setQuery("");
-              setPage(0);
-              setPlace(p);
-              setRegion(p.region);
+              pick(p);
             }}
           />
         </div>
         {home ? (
           <Skyline />
         ) : (
-          australian && <RegionPicker region={region} select={select} />
+          australian &&
+          !directory && (
+            <RegionPicker
+              region={region}
+              select={select}
+              pick={pick}
+              place={place}
+            />
+          )
         )}
       </div>
       <p className="warning" role={failed ? "alert" : "status"}>
@@ -910,26 +1042,117 @@ export function Dashboard({ section }: { section?: Section }) {
           select={(s) => {
             setPage(0);
             setStatus(s);
+            if (scope === "global") setScope("");
           }}
         />
       ) : (
         <Refresh />
       )}
       <div id="results" tabIndex={-1}>
-        {(place || region || query || status || category) && (
+        {directory && (
+          <div
+            className="tools"
+            role="group"
+            aria-label="Filter and sort services"
+          >
+            <label className="filter">
+              <SlidersHorizontal size={15} />
+              <span>{category || "All industries"}</span>
+              <ChevronDown size={14} />
+              <select
+                aria-label="Service category or industry"
+                value={category}
+                onChange={(e) => {
+                  setPage(0);
+                  setCategory(e.target.value);
+                }}
+              >
+                <option value="">All industries</option>
+                {[...new Set(services.map((s) => s.category))]
+                  .sort()
+                  .map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+              </select>
+            </label>
+            {australian && (
+              <>
+                <RegionPicker
+                  region={region}
+                  select={select}
+                  place={place}
+                  pick={pick}
+                />
+                <label className="filter">
+                  <Globe size={15} />
+                  <span>
+                    {scope === "global"
+                      ? "Global only"
+                      : scope === "australia"
+                        ? "Australian only"
+                        : "All coverage"}
+                  </span>
+                  <ChevronDown size={14} />
+                  <select
+                    aria-label="Feed coverage"
+                    value={scope}
+                    onChange={(e) => {
+                      select("");
+                      setScope(e.target.value);
+                      setStatus("");
+                    }}
+                  >
+                    <option value="">All coverage</option>
+                    <option value="australia">Australian only</option>
+                    <option value="global">Global only</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <label className="filter">
+              <ArrowDownWideNarrow size={15} />
+              <span>{orders[order]}</span>
+              <ChevronDown size={14} />
+              <select
+                aria-label="Sort services"
+                value={order}
+                onChange={(e) => {
+                  setPage(0);
+                  setOrder(e.target.value);
+                }}
+              >
+                {Object.entries(orders)
+                  .filter(
+                    ([value]) => value !== (home ? "industry" : "priority"),
+                  )
+                  .map(([value, label]) => (
+                    <option value={value} key={value}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {(place || region || query || status || category || scope) && (
           <div className="applied">
             <span>
               {[
                 query,
                 status,
                 category,
+                scope === "global"
+                  ? "Global feeds"
+                  : scope
+                    ? "Australian feeds"
+                    : "",
                 place
                   ? regionalText(place)
                   : region
                     ? states[region] + " reports"
                     : "",
                 region && directory
-                  ? "Feed status covers the provider’s full service area."
+                  ? "Rows show provider status. The map shows regional evidence."
                   : "",
               ]
                 .filter(Boolean)
@@ -947,28 +1170,32 @@ export function Dashboard({ section }: { section?: Section }) {
               <Directory
                 page={page}
                 setPage={setPage}
-                services={matches}
-                category={category}
-                setCategory={(c) => {
-                  setPage(0);
-                  setCategory(c);
-                }}
+                services={localServices}
                 reset={clear}
                 home={home}
+                order={order}
+                region={region}
+                query={query}
               />
             </Activity>
-            {home && australian && (
+            {australian && scope !== "global" && (
               <OutageMap
+                key={[scope, category, query, status].join("|")}
                 region={region}
                 select={select}
-                active={active.filter(({ s }) => s.market === "australia")}
+                services={matches}
               />
             )}
           </div>
         )}
         {section === "reliability" ? (
           <Activity mode="visible">
-            <Compare services={matches} history={history} />
+            <Compare
+              services={matches.filter(
+                (s) => !region || history.some((entry) => entry.s === s),
+              )}
+              history={history}
+            />
           </Activity>
         ) : (
           <>
@@ -1001,6 +1228,10 @@ export function Detail({ slug }: { slug: string }) {
   const { services, zone, failed } = useMonitor();
   const s = services.find((item) => item.slug === slug)!;
   const events = s.events.map((e) => ({ s, e }));
+  const connected = connections.filter((entry) => entry.slug === slug);
+  const parts = s.components.filter(
+    (c) => !connected.some((entry) => entry.component === c.name),
+  );
   return (
     <article className="detail">
       <Link href="/services/" className="link">
@@ -1009,7 +1240,7 @@ export function Detail({ slug }: { slug: string }) {
       </Link>
       <div className="heading">
         <div className="entity">
-          <Mark s={s} />
+          <Mark slug={s.slug} name={s.name} />
           <h1>{s.name}</h1>
           <Badge status={s.status} />
         </div>
@@ -1032,22 +1263,42 @@ export function Detail({ slug }: { slug: string }) {
         {s.expires && s.observed && s.evidence !== "Last check has expired"
           ? "Valid until " + stamp(s.expires, zone) + ". "
           : "Checks expire after " + s.freshness / 60 + " minutes. "}
-        <Link
-          className="link"
-
-          href={"/methodology/#" + s.slug}
-        >
+        <Link className="link" href={"/methodology/#" + s.slug}>
           Source and coverage
         </Link>
       </p>
-      <h2>Service components</h2>
-      <div className="parts">
-        {s.components.map((c, i) => (
-          <div key={i}>
-            <span>{c.name}</span>
-            <Badge status={c.status} />
+      {connected.length > 0 && (
+        <section>
+          <h2>Connected services</h2>
+          <p>These checks cover the connections reported by {s.name} only.</p>
+          <div className="parts">
+            {connected.map((entry) => (
+              <div key={entry.key} id={entry.key}>
+                <span className="component-name">
+                  <Mark slug={entry.key} name={entry.label} />
+                  {entry.label}
+                </span>
+                <Badge
+                  status={
+                    s.components.find((c) => c.name === entry.component)
+                      ?.status ?? "Unknown"
+                  }
+                />
+              </div>
+            ))}
           </div>
-        ))}
+        </section>
+      )}
+      {(parts.length > 0 || !connected.length) && <h2>Service components</h2>}
+      <div className="parts">
+        {parts.map((c, i) => {
+          return (
+            <div key={i}>
+              <span>{c.name}</span>
+              <Badge status={c.status} />
+            </div>
+          );
+        })}
       </div>
       {!s.components.length && (
         <p className="empty">No current component report is available.</p>

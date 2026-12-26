@@ -2,28 +2,36 @@
 
 This configuration defaults to a local evaluation on 127.0.0.1. No external deployment, DNS change, publication or subscription is part of verification.
 
-## Enable the Australian feeds
+## Enable all approved feeds
 
-The operator confirmed permission for [14 Australian feeds](DATA_SOURCES.md) on 26/12/2026. The existing release supports these feeds. You can switch them on without rebuilding or migrating the database.
+The operator confirmed permission for [all 32 catalogue feeds](DATA_SOURCES.md) on 26/12/2026. The earlier release rejects `all`. After release approval, follow the backup and release gates below and transfer the updated source while preserving host-local files. **Build the new images before changing the running environment.** No schema change is needed.
 
 1. SSH into the production server. Run `docker compose ls` to identify the running project and its Compose files. Open the existing deployment directory. Use the same project, environment file and host-local Neon override for **every** command below. If you normally pass `-p`, `-f` or `--env-file`, keep those options after `docker compose`. Run `docker compose ps` and confirm it lists the live `api`, `worker` and `web` services.
-2. Back up the production environment file privately. Replace the `ENABLED_SOURCES` line in that file (normally `.env`) with the line below. Keep all other settings. Check that neither the shell nor the override replaces this value.
+2. Back up the production environment file privately. Run `docker compose build api web` with your deployment options. After the build succeeds, replace the `ENABLED_SOURCES` line in the server's environment file (normally `.env`) with the line below. Keep all other settings. Check that neither the shell nor the override replaces this value.
 
 ```dotenv
-ENABLED_SOURCES=ubank,tyro,next-telecom,optus-sms,azupay,pinch,aarnet,sentrian,abr,abrs,ato-business,ato-agents,ato-super,nowinfinity
+ENABLED_SOURCES=all
 ```
 
-3. Apply the setting to both services. A simple restart does not reload the environment. Leave the database and web service running.
+3. Apply the setting to the API and worker and serve the new directory. A simple restart does not reload the environment. Leave the database running.
 
 ```sh
-docker compose config --quiet && docker compose up -d --no-deps --no-build --wait api worker
+docker compose config --quiet && docker compose up -d --no-deps --no-build --wait api worker web
 docker compose logs --since 5m worker
 curl -fsS https://outacheck.com/api/health
 ```
 
-4. Look for `poll_ok` for each summary and history. Check that health returns `{"ready":true}`. After the first batch, open the [status API](https://outacheck.com/api/v1/status) and [Australian overview](https://outacheck.com/au). Check that Australian reports have recent `observed` times and future `expires` times. Investigate `poll_failed` or missing observations. The ten global feeds should still say “Live checks are not enabled”.
+4. Look for `poll_ok` for each summary and history. Check that health returns `{"ready":true}`. After the first batch, open the [status API](https://outacheck.com/api/v1/status) and [Australian overview](https://outacheck.com/au). Check that all 32 reports have recent `observed` times and future `expires` times. Investigate `poll_failed` or missing observations. Contradictory evidence still returns Unknown.
 
-To disable a feed, remove its slug from the list. Set `ENABLED_SOURCES=` to disable all feeds. Repeat step 3. Keep only one worker running.
+The value `all` follows the catalogue in the deployed images. Use an explicit comma-separated list to limit polling. Never mix `all` with slugs. Set `ENABLED_SOURCES=` to disable all feeds. Repeat step 3 for changes. Restore the earlier explicit list before rolling back to older images. Keep only one worker running.
+
+## Enable the Australian feeds
+
+For Australian feeds only, use this value in step 2.
+
+```dotenv
+ENABLED_SOURCES=ubank,tyro,next-telecom,optus-sms,azupay,pinch,aarnet,sentrian,abr,abrs,ato-business,ato-agents,ato-super,nowinfinity,zepto,qvalent,telair,firenet,lightning-ip,hey-you,turnpoint,medirecords
+```
 
 ### Publish the contact and dependency updates
 

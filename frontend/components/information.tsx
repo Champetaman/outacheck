@@ -140,8 +140,11 @@ export function Information({
             )}
           </p>
           <p>
-            We exclude services that only offer a manual lookup or a register of
-            past outages. Your searches stay in your browser.
+            A result labelled “Via” covers the named integration as reported by
+            that provider. For example, Medicare claiming inside MediRecords
+            tells us about that connection only. An integration does not add
+            another service to the totals. We exclude manual lookups and
+            historical outage registers. Your searches stay in your browser.
           </p>
           <h2>Comparing incident history</h2>
           <p>
@@ -164,11 +167,19 @@ export function Information({
             <>
               <h2 id="locations">Map and postcodes</h2>
               <p>
-                The map counts open incident titles from Australian feeds that
-                mention a state or territory abbreviation. Some service issues
-                have no location. Suburb and postcode search selects the
-                corresponding region. The map cannot confirm street-level
-                impact.
+                Choose a city, suburb or postcode to see reports for its state
+                or territory. A regional report may cover a different part of
+                the state. Service rows show the provider’s overall status. The
+                map uses matching Australian feeds. Choose one in the map menu
+                to see just that provider.
+              </p>
+              <p>
+                Colours reflect explicit regional components and current notices
+                that name a state, territory or capital city. We show an outage
+                before degraded performance, then maintenance in progress. Green
+                requires a verified operational component in that region. Grey
+                means evidence is missing or unclear. National reports, global
+                feeds and future work cannot colour a state on their own.
               </p>
               <p>
                 Locality index adapted from{" "}

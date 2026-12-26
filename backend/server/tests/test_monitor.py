@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from server import api, transport, worker
 from server.adapters import ADAPTERS
-from server.config import SOURCES, load_catalogue
+from server.config import SOURCES, enabled, load_catalogue
 from server.db import Base, Record, Snapshot
 from server.domain import Status, report, save, save_events
 
@@ -157,14 +157,39 @@ def test_catalogue_constraints() -> None:
             )
 
 
-def test_all_enabled_once(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_source_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENABLED_SOURCES", raising=False)
+    assert enabled() == set()
+    monkeypatch.setenv("ENABLED_SOURCES", " ")
+    assert enabled() == set()
+    monkeypatch.setenv("ENABLED_SOURCES", " ubank, tyro,ubank ")
+    assert enabled() == {"ubank", "tyro"}
+    for invalid in ("*", "all,tyro", "tyro,unknown"):
+        monkeypatch.setenv("ENABLED_SOURCES", invalid)
+        with pytest.raises(ValueError):
+            enabled()
+    with pytest.raises(ValueError):
+        load_catalogue(json.dumps([SOURCE.model_dump() | {"slug": "all"}]).encode())
+
+
+def test_all_reports_enabled(db: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENABLED_SOURCES", "all")
+    monkeypatch.setattr(api, "engine", lambda: db)
+    data = api.overview()
+    assert {r.slug for r in data.reports} == set(SOURCES)
+    assert all(r.evidence == "No verified observation available" for r in data.reports)
+    assert "payway" not in SOURCES and "PayWay" in SOURCES["qvalent"].services
+
+
+@pytest.mark.parametrize("selection", ["all", ",".join(SOURCES)])
+def test_all_enabled_once(monkeypatch: pytest.MonkeyPatch, selection: str) -> None:
     calls: list[tuple[str, str]] = []
 
     def fake(slug: str, kind: str) -> bool:
         calls.append((slug, kind))
         return slug != "ubank"
 
-    monkeypatch.setenv("ENABLED_SOURCES", ",".join(SOURCES))
+    monkeypatch.setenv("ENABLED_SOURCES", selection)
     monkeypatch.setattr(worker, "poll", fake)
     assert worker.main(True) == 1
     assert sorted(calls) == sorted((s, k) for s in SOURCES for k in ("summary", "history"))
@@ -181,6 +206,19 @@ def test_maintenance() -> None:
     assert ADAPTER.summary(encode(feed), NOW)[1].status == Status.UP
     event.update(status="in_progress", scheduled_for=STAMP)
     assert ADAPTER.summary(encode(feed), NOW)[1].status == Status.WORK
+
+
+def test_duplicate_components_and_notices() -> None:
+    feed = payload("telair")
+    feed["components"] *= 2
+    with pytest.raises(ValueError, match="Duplicate component"):
+        ADAPTERS["telair"].summary(encode(feed), NOW)
+    feed = payload("qvalent")
+    feed["incidents"] = [notice() | {"page_id": SOURCES["qvalent"].page}] * 2
+    with pytest.raises(ValueError, match="Duplicate event"):
+        ADAPTERS["qvalent"].summary(encode(feed), NOW)
+    with pytest.raises(ValueError, match="Duplicate incident"):
+        ADAPTERS["qvalent"].history(encode(feed), NOW)
 
 
 def test_duplicate_stale_history(db: Engine) -> None:

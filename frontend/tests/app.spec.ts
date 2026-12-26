@@ -18,7 +18,25 @@ async function respond(page: Page) {
                 : "Operational",
           observed: new Date(now).toISOString(),
           expires: new Date(now + 120000).toISOString(),
-          components: [{ name: "Test component", status: "Operational" }],
+          components:
+            s.slug === "telair"
+              ? [
+                  { name: "NSW Data · NSW - NBN", status: "Operational" },
+                  { name: "VIC Data · VIC - NBN", status: "Operational" },
+                ]
+              : s.slug === "lightning-ip"
+                ? [
+                    {
+                      name: "Business Systems · Cloudflare DNS",
+                      status: "Operational",
+                    },
+                  ]
+                : [
+                    {
+                      name: "Test component",
+                      status: i === 0 ? "Degraded Performance" : "Operational",
+                    },
+                  ],
           events:
             i === 0 || s.slug === "canva"
               ? [
@@ -32,7 +50,7 @@ async function respond(page: Page) {
                     published: new Date(now).toISOString(),
                     observed: new Date(now).toISOString(),
                     timeline: [],
-                    components: [],
+                    components: ["Test component"],
                     alternatives: [],
                   },
                 ]
@@ -244,7 +262,9 @@ for (const width of [1440, 390, 320]) {
       await expect(
         page.getByRole("heading", { name: "ubank", exact: true }),
       ).toBeVisible({ timeout: 15000 });
-      await expect(page.getByText("Test component")).toBeVisible();
+      await expect(
+        page.getByText("Test component", { exact: true }),
+      ).toBeVisible();
       await audit(page);
       await page.locator("details summary").first().click();
       await expect(
@@ -298,11 +318,11 @@ test("directory shows only internal service results and filters by region and ca
     .getByLabel("Service category")
     .selectOption("Banking and Payments");
   await page.getByLabel("Filter by state or territory").selectOption("TAS");
-  await expect(directory.locator("a.provider")).toHaveCount(
-    catalog.filter(
-      (s) => s.market === "australia" && s.category === "Banking and Payments",
-    ).length,
-  );
+  await expect(directory.locator("a.provider")).toHaveCount(0);
+  await expect(directory.locator(".empty")).toContainText("TAS");
+  await page.getByLabel("Filter by state or territory").selectOption("NSW");
+  await expect(directory.locator("a.provider")).toHaveCount(1);
+  await expect(directory.locator("a.provider")).toContainText("ubank");
   await expect(directory.locator(".scope")).toHaveCount(0);
   await audit(page);
   await page.getByRole("button", { name: "Clear filters" }).click();
@@ -331,10 +351,16 @@ test("home preview steps through providers and excludes global incidents from th
     .getByLabel("Service category")
     .selectOption("Banking and Payments");
   await expect(page.locator(".directory a.provider")).toHaveCount(6);
-  await expect(page.locator(".pager")).toHaveCount(0);
+  await expect(page.locator(".pager span")).toHaveText(
+    "1–6 of " +
+      catalog.filter((s) => s.category === "Banking and Payments").length,
+  );
   await page.getByLabel("Service category").selectOption("");
   await expect(page.locator(".pager span")).toHaveText(/^1–6 of /);
-  await page.getByRole("button", { name: /Degraded/ }).click();
+  await page
+    .locator(".summary")
+    .getByRole("button", { name: /Degraded/ })
+    .click();
   await expect(page.locator(".directory a.provider")).toHaveCount(1);
   await expect(page.locator(".directory a.provider")).toHaveText(/ubank/);
   await page.setViewportSize({ width: 320, height: 800 });
@@ -374,6 +400,80 @@ test("disabled feeds explain the missing evidence without a redirect", async ({
   await expect(page.locator(".directory a.provider")).toHaveCount(0);
   await expect(page.locator("main a[href^='https:']")).toHaveCount(0);
   await audit(page);
+});
+
+test("industry, city, coverage and sorting controls use the same results", async ({
+  page,
+}) => {
+  await respond(page);
+  await page.goto("/au/services/");
+  const list = page.locator(".directory a.provider");
+  const groups = page.locator(".industry");
+  await expect(groups).toHaveCount(
+    new Set(catalog.map((s) => s.category)).size,
+  );
+  await groups.first().locator("summary").click();
+  await expect(groups.first().locator("a").first()).toBeHidden();
+  await groups.first().locator("summary").click();
+  await page
+    .getByRole("combobox", { name: "Sort services" })
+    .selectOption("status");
+  await expect(list.first()).toContainText("Canva");
+  await page.getByLabel("Feed coverage").selectOption("global");
+  await expect(list).toHaveCount(
+    catalog.filter((s) => s.market === "global").length,
+  );
+  await expect(page.locator(".map")).toHaveCount(0);
+  await page
+    .getByLabel("Filter by state or territory")
+    .selectOption({ label: "Melbourne, VIC" });
+  await expect(list).toHaveCount(1);
+  await expect(list).toContainText("Telair");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByLabel("Map service").selectOption("telair");
+  const nsw = page.getByRole("button", { name: /New South Wales/ });
+  await expect(nsw).toHaveClass("state0");
+  await page.getByLabel("Map service").selectOption("ubank");
+  await expect(nsw).toHaveClass("state1");
+  await nsw.press("Enter");
+  await expect(nsw).toHaveClass("state1");
+  await expect(nsw).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Map service").selectOption("");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.screenshot({
+    path: "test-results/industries.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.getByRole("button", { name: "Use dark mode" }).click();
+  await page.screenshot({
+    path: "test-results/industries-dark.png",
+    fullPage: true,
+  });
+  await audit(page);
+});
+
+test("local artwork and integration results lead to the correct reporting provider", async ({
+  page,
+}) => {
+  await respond(page);
+  await page.goto("/au/services/");
+  for (const slug of ["wise", "shopify", "github", "dropbox"]) {
+    await expect(page.locator(".provider .mark." + slug + " path")).toHaveCount(
+      1,
+    );
+  }
+  const search = page.getByRole("searchbox");
+  await search.fill("PayWay");
+  await expect(page.locator(".directory a.provider")).toHaveCount(1);
+  await expect(page.locator(".directory a.provider")).toContainText(
+    "Via Qvalent",
+  );
+  await search.fill("Cloudflare");
+  await expect(page.locator(".directory .mark.cloudflare path")).toHaveCount(2);
+  await page.locator(".suggest a").filter({ hasText: "Lightning IP" }).click();
+  await expect(page).toHaveURL(/lightning-ip\/#cloudflare$/);
+  await expect(page.locator("#cloudflare .badge")).toHaveText("Operational");
 });
 
 test("footer links explain coverage and lead back to in-app evidence", async ({

@@ -60,10 +60,18 @@
 - [x] Pass formatting, lint, type checks, the SQLite migration round trip, 48 Python tests, nine frontend unit tests and 18 browser scenarios. Run mypy through Python because its Windows launcher failed to resolve the script path.
 - [x] Build the frontend and verify the script hashes and two email addresses across 54 exported pages. Review About, Privacy policy and Responsible disclosure at 320 and 1440 px in light and dark themes.
 - [x] Build all three Docker images, compare the PostgreSQL schema and pass the local smoke checks. Verify the six contact pages through Caddy and run the documented Compose update with polling disabled. Lighthouse and image scans were not repeated.
-- [ ] Enable the Australian feeds on the server. Verify fresh observations, successful history imports and disabled global feeds. Publish the updated images separately and verify the public contact links and inbox delivery.
+- [x] Verify that the public API has fresh observations for the original 14 Australian feeds and reports the ten global feeds as disabled before this release.
+
+## Service directory and Australian coverage on 26/12/2026
+
+- [x] Record operator approval of the ten global feeds and nine Australian candidates. Verify eight new pinned summaries and histories. Keep PayWay under Qvalent after the overlap review. Two reversed historical intervals were skipped. Record limitations for other providers in [the source review](DATA_SOURCES.md#review-on-26122026).
+- [x] Support `ENABLED_SOURCES=all` for all 32 feeds. Set the private local environment and confirm Compose passes the value to both services. Verify each catalogue interval in Compose and the offline example.
+- [x] Add industry groups, city and scope filters, sorting, locally served marks, integration results and a service selector for state colours. Check the desktop and phone layouts at 1440, 390 and 320 px in light and dark modes.
+- [x] Pass both dependency audits, formatting, lint, types, 60 backend tests, 13 frontend unit tests, 20 browser scenarios, the SQLite migration round trip, the static build, all three Docker builds, PostgreSQL schema comparison and local smoke tests with polling off. The optional full Lighthouse suite and image scans were not repeated.
+- [ ] After release approval, rebuild on the server, apply the production environment, verify summary and history checks for all 32 feeds and confirm contact links and inbox delivery.
 
 ## Remaining operational checks
 
-- [ ] Confirm automation, reuse and retention permissions before enabling any global feeds.
+- [ ] Confirm each additional publisher’s rights and access before adding it to the catalogue. Recheck existing approvals if terms change.
 - [ ] Verify backups, alerting and the release workflow on the intended infrastructure.
 - [ ] Review privacy, terms, accessibility and ASVS controls independently

@@ -1,6 +1,6 @@
 # outacheck
 
-[outacheck](https://outacheck.com) is an independent service status monitor. The [Australian directory](http://127.0.0.1:8080/au/services/) covers 24 provider feeds across banking and payments, telecommunications, government, retail, online services and entertainment. Every listing opens a local service page with its status, evidence, components and incident history. The [source guide](http://127.0.0.1:8080/au/methodology/) explains what each feed covers and how long checks remain valid.
+[outacheck](https://outacheck.com) is an independent service status monitor. The [Australian directory](http://127.0.0.1:8080/au/services/) groups 32 feeds by industry, including health and care. Choose a city, suburb or state to narrow regional reports. The map shows a selected provider or all matching Australian feeds. Every listing opens a local service page with evidence, components and incident history. The [source guide](http://127.0.0.1:8080/au/methodology/) explains scope and expiry.
 
 For help or to report a security issue privately, email [support@outacheck.com](mailto:support@outacheck.com). Send privacy enquiries to [privacy@outacheck.com](mailto:privacy@outacheck.com).
 
@@ -39,15 +39,15 @@ Use Docker Compose v2 or newer with Linux containers and Python 3.14. From the r
 ```sh
 python scripts/init_secrets.py
 docker compose build db api web
-docker compose up -d --no-build --wait
+docker compose --env-file .env.example up -d --no-build --wait
 python scripts/smoke.py
 ```
 
 Visit [the local site](http://127.0.0.1:8080). Only Caddy binds host ports, both loopback. The default local request opens the global view. To simulate a Colombian visit, run `curl -I -H "CF-IPCountry: CO" http://127.0.0.1:8080/` and check for a 302 to `/co`. Stop it with `docker compose down`. Keep the database volume and secrets together.
 
-The catalogue has 14 Australian and 10 global feeds. Only Australian feeds contribute to the national overview and map. Local checks leave `ENABLED_SOURCES` empty, so all feeds show Unknown. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship.
+The catalogue has 22 Australian and 10 global feeds. Only Australian feeds contribute to the national overview and map. The example environment leaves `ENABLED_SOURCES` empty for offline verification. Unset any shell override first. Manual checkers and historical registers are excluded. No fixtures or build-time status snapshots ship.
 
-The operator confirmed permission for the 14 Australian feeds on 26/12/2026. Follow the [server instructions](DEPLOYMENT.md#enable-the-australian-feeds) to enable them. The ten global feeds remain disabled pending separate permission. See the [source review](DATA_SOURCES.md) for scope and limitations.
+Set `ENABLED_SOURCES=all` in the root `.env` to check all approved feeds, or list individual slugs separated by commas. This release requires a rebuild before using `all`. Follow the [server instructions](DEPLOYMENT.md#enable-all-approved-feeds). See the [source review](DATA_SOURCES.md) for scope and limitations.
 
 ## Development and checks
 
